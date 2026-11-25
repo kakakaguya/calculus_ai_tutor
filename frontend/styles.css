@@ -1,0 +1,312 @@
+:root {
+  font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif;
+  color: #172033;
+  background: #f8fafc;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  line-height: 1.6;
+}
+
+/* ── 登入頁 ── */
+#login-view {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.login-card {
+  width: min(350px, calc(100% - 2rem));
+  text-align: center;
+  background: #fff;
+  border: 1px solid #d7deea;
+  border-radius: 14px;
+  padding: 1.5rem;
+}
+.login-card input,
+.login-card button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem;
+  margin: 0.5rem 0;
+}
+.login-card button {
+  background: #1769c2;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.login-card input {
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+}
+
+/* ── 主介面佈局 ── */
+#app-view {
+  display: none;
+  max-width: 1000px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  gap: 1.5rem;
+}
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.main-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── 側欄面板 ── */
+.panel {
+  background: #fff;
+  border: 1px solid #d7deea;
+  border-radius: 14px;
+  padding: 1rem;
+}
+.user-profile {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+.logout-btn {
+  background: none;
+  border: 0;
+  color: #ef4444;
+  cursor: pointer;
+}
+.full-btn {
+  width: 100%;
+  padding: 0.5rem;
+  border-radius: 6px;
+  border: 1px solid #d7deea;
+  background: #f1f5f9;
+  cursor: pointer;
+  font-weight: bold;
+  color: #334155;
+}
+.full-btn:hover { background: #e2e8f0; }
+
+.item-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.5rem 0;
+  max-height: 400px;
+  overflow-y: auto;
+}
+.item-list li {
+  padding: 0.6rem;
+  cursor: pointer;
+  border-radius: 6px;
+  color: #475569;
+  font-size: 0.95rem;
+  margin-bottom: 0.2rem;
+}
+.item-list li.active { background: #eff6ff; color: #1d4ed8; font-weight: 700; }
+.item-list li:hover:not(.active) { background: #f8fafc; }
+
+/* ── 聊天區 ── */
+#chat {
+  min-height: 350px;
+  max-height: 55vh;
+  border: 1px solid #d7deea;
+  border-radius: 14px;
+  background: #fff;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  overflow: auto;
+}
+.user { font-weight: 700; color: #0759a0; margin-top: 1rem; white-space: pre-wrap; }
+.assistant { margin: 0 0 1.5rem; }
+.assistant h1,.assistant h2,.assistant h3,.assistant h4,.assistant h5,.assistant h6 {
+  line-height: 1.25; margin: 1rem 0 0.45rem;
+}
+.assistant p { margin: 0.45rem 0; }
+.assistant ul,.assistant ol { margin: 0.4rem 0; padding-left: 1.6rem; }
+.assistant blockquote { margin: 0.6rem 0; padding: 0.1rem 0.8rem; border-left: 3px solid #bbb; color: #444; }
+.assistant code { font-family: ui-monospace,Consolas,monospace; background: #f1f5f9; padding: 0.1rem 0.3rem; border-radius: 3px; }
+.assistant pre { overflow: auto; background: #f1f5f9; padding: 0.8rem; border-radius: 6px; }
+.assistant pre code { padding: 0; background: none; }
+.assistant a { color: #0655ad; }
+.demo { color: #8a5500; }
+
+/* ── 資料來源 & 教材原文 ── */
+.sources {
+  margin: 0.6rem 0 0;
+  padding: 0.5rem 0.8rem;
+  border-left: 3px solid #7795bc;
+  background: #f6f8fb;
+  font-size: 0.9rem;
+}
+.sources ol { margin: 0.25rem 0 0; padding-left: 0; list-style: none; }
+.sources .hint { margin-left: 0.4rem; color: #667; font-size: 0.8rem; }
+.source-link {
+  all: unset;
+  cursor: pointer;
+  color: #0655ad;
+  border-radius: 3px;
+  padding: 0.05rem 0.2rem;
+}
+.source-link:hover,
+.source-link[aria-expanded="true"] { background: #e2e9f4; }
+.source-link:focus-visible { outline: 2px solid #7795bc; }
+.passages {
+  margin: 0.35rem 0 0.6rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid #d5dde8;
+  border-radius: 4px;
+  background: #fff;
+  max-height: 22rem;
+  overflow: auto;
+  font-size: 0.88rem;
+}
+.passage + .passage { border-top: 1px dashed #ccd; margin-top: 0.5rem; padding-top: 0.5rem; }
+.passage-label { font-weight: 600; color: #445; margin-bottom: 0.2rem; }
+.passage-empty { color: #777; }
+
+/* ── 數學輸入器 ── */
+.math-composer {
+  border: 1px solid #d5dfed;
+  border-radius: 18px;
+  padding: 1rem;
+  background: #fff;
+  box-shadow: 0 12px 30px #0f172a12;
+}
+.math-tabs {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 0.65rem;
+  scrollbar-width: thin;
+}
+.math-tab {
+  flex: 0 0 auto;
+  border: 1px solid #000;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  color: #000;
+  font-weight: 650;
+  cursor: pointer;
+}
+.math-tab:hover,.math-tab:focus-visible { outline: 2px solid #000; }
+.math-tab[aria-selected="true"] { background: #fff; color: #000; }
+.key-panel {
+  display: none;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.55rem;
+  padding-top: 0.85rem;
+}
+.key-panel.is-active { display: grid; }
+.math-key {
+  min-height: 52px;
+  border: 1px solid #000;
+  border-radius: 4px;
+  background: #fff;
+  color: #000;
+  font-size: 1rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.math-key:hover,.math-key:focus-visible { transform: translateY(-1px); outline: 2px solid #000; }
+.math-key:active { transform: translateY(1px); }
+.math-key:disabled { opacity: 0.5; cursor: wait; }
+.template-key { font-size: 0.9rem; }
+.integral-icon,.limit-icon {
+  display: inline-grid;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 0.12rem;
+  font-family: serif;
+}
+.integral-icon .limits { display: grid; gap: 2px; font-size: 0.55em; }
+.placeholder-box {
+  display: inline-block;
+  min-width: 1.05em;
+  height: 0.82em;
+  border: 1.5px dashed #7192b8;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.integral-icon .body { min-width: 1.35em; }
+.limit-icon sub { font-size: 0.58em; }
+.limit-icon .body { margin-left: 0.2rem; }
+
+math-field {
+  display: block;
+  width: 100%;
+  min-height: 4.4rem;
+  box-sizing: border-box;
+  margin-top: 0.9rem;
+  padding: 0.8rem;
+  border: 1px solid #94a3b8;
+  border-radius: 12px;
+  background: #fbfdff;
+  font-size: 1.35rem;
+  --caret-color: #1769c2;
+  --selection-background-color: #bfdbfe;
+}
+math-field::part(virtual-keyboard-toggle),
+math-field::part(menu-toggle) { display: none; }
+math-field:focus { outline: 3px solid #bfdbfe; border-color: #1769c2; }
+
+#latex-preview {
+  min-height: 1.35rem;
+  margin: 0.55rem 0.15rem 0;
+  color: #526277;
+  font: 12px ui-monospace,Consolas,monospace;
+  overflow-wrap: anywhere;
+}
+.composer-actions { display: flex; justify-content: flex-end; margin-top: 0.75rem; }
+.send-button {
+  border: 0;
+  border-radius: 10px;
+  padding: 0.65rem 1rem;
+  background: #1769c2;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.send-button:disabled { opacity: 0.6; }
+#status { min-height: 1.5rem; color: #64748b; }
+
+/* ── 學習程度 ── */
+.profile-box { font-size: 0.9rem; color: #334155; }
+.level-badge {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 99px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+.p-summary { margin: 0.4rem 0; }
+.p-title { font-weight: 700; margin-top: 0.5rem; }
+.profile-box ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+.p-meta { margin-top: 0.5rem; font-size: 0.8rem; color: #94a3b8; }
+
+/* ── RWD ── */
+@media (max-width: 768px) {
+  #app-view { flex-direction: column; }
+  .sidebar { width: 100%; }
+  #chat { max-height: 40vh; }
+}
+@media (max-width: 520px) {
+  .math-composer { padding: 0.75rem; }
+  .key-panel { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
+  .math-key { min-height: 48px; font-size: 0.9rem; }
+  .template-key { font-size: 0.8rem; }
+  .send-button { width: 100%; }
+}

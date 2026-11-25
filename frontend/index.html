@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>微積分助教</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script>
+      MathJax = {
+        tex: {
+          inlineMath: [["$", "$"], ["\\(", "\\)"]],
+          displayMath: [["$$", "$$"], ["\\[", "\\]"]],
+        },
+      };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script type="module" src="https://unpkg.com/mathlive?module"></script>
+  </head>
+  <body>
+    <!-- 登入介面 -->
+    <div id="login-view">
+      <div class="login-card">
+        <h2 style="margin-top:0">微積分助教</h2>
+        <p style="color:#64748b;font-size:0.9rem;margin-bottom:1.5rem">請輸入您的名稱以登入或註冊</p>
+        <form id="login-form">
+          <input type="text" id="username-input" placeholder="例如：王小明" required />
+          <button type="submit">進入系統</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- 主介面 -->
+    <div id="app-view">
+      <aside class="sidebar">
+        <div class="panel">
+          <div class="user-profile">
+            <span id="display-username">👤 載入中</span>
+            <button class="logout-btn" id="logout-btn">登出</button>
+          </div>
+          <h3 style="margin-top:0.5rem;margin-bottom:0.5rem;font-size:1rem;">我的歷史紀錄</h3>
+          <ul id="conv-list" class="item-list" role="listbox"></ul>
+          <button id="new-conv-btn" class="full-btn" type="button">＋ 建立新對話</button>
+        </div>
+        <div class="panel">
+          <div class="user-profile">
+            <span>📊 學習程度</span>
+            <button class="logout-btn" id="refresh-profile-btn" type="button" style="color:#1769c2">重新分析</button>
+          </div>
+          <div id="profile-box" class="profile-box">尚未分析</div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <h1 style="margin-top:0;font-size:1.5rem">微積分助教</h1>
+        <div id="chat" aria-live="polite">請從左側選擇對話或建立新對話。</div>
+
+        <section class="math-composer" aria-label="數學公式輸入器">
+          <div class="math-tabs" role="tablist">
+            <button class="math-tab" type="button" role="tab" aria-selected="true"  aria-controls="panel-basic"     data-tab="basic">基本運算</button>
+            <button class="math-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-functions" data-tab="functions">函數與對數</button>
+            <button class="math-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-trig"      data-tab="trig">三角函數</button>
+            <button class="math-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-calculus"  data-tab="calculus">微積分與極限</button>
+          </div>
+
+          <div id="panel-basic" class="key-panel is-active" role="tabpanel" data-panel="basic">
+            <button class="math-key" type="button" data-template="digit-7">7</button>
+            <button class="math-key" type="button" data-template="digit-8">8</button>
+            <button class="math-key" type="button" data-template="digit-9">9</button>
+            <button class="math-key" type="button" data-template="plus">+</button>
+            <button class="math-key" type="button" data-template="minus">−</button>
+            <button class="math-key" type="button" data-template="digit-4">4</button>
+            <button class="math-key" type="button" data-template="digit-5">5</button>
+            <button class="math-key" type="button" data-template="digit-6">6</button>
+            <button class="math-key" type="button" data-template="times">×</button>
+            <button class="math-key" type="button" data-template="divide">÷</button>
+            <button class="math-key" type="button" data-template="digit-1">1</button>
+            <button class="math-key" type="button" data-template="digit-2">2</button>
+            <button class="math-key" type="button" data-template="digit-3">3</button>
+            <button class="math-key" type="button" data-template="left-paren">(</button>
+            <button class="math-key" type="button" data-template="right-paren">)</button>
+            <button class="math-key" type="button" data-template="digit-0">0</button>
+            <button class="math-key" type="button" data-template="decimal">.</button>
+            <button class="math-key" type="button" data-template="equals">=</button>
+            <button class="math-key" type="button" data-template="power">xⁿ</button>
+            <button class="math-key" type="button" data-template="fraction">a⁄b</button>
+          </div>
+
+          <div id="panel-functions" class="key-panel" role="tabpanel" data-panel="functions" hidden>
+            <button class="math-key" type="button" data-template="function">f(x)</button>
+            <button class="math-key" type="button" data-template="log">log</button>
+            <button class="math-key" type="button" data-template="ln">ln</button>
+            <button class="math-key" type="button" data-template="exp">exp</button>
+            <button class="math-key" type="button" data-template="sqrt">√</button>
+          </div>
+
+          <div id="panel-trig" class="key-panel" role="tabpanel" data-panel="trig" hidden>
+            <button class="math-key" type="button" data-template="sin">sin</button>
+            <button class="math-key" type="button" data-template="cos">cos</button>
+            <button class="math-key" type="button" data-template="tan">tan</button>
+            <button class="math-key" type="button" data-template="arcsin">sin⁻¹</button>
+            <button class="math-key" type="button" data-template="pi">π</button>
+          </div>
+
+          <div id="panel-calculus" class="key-panel" role="tabpanel" data-panel="calculus" hidden>
+            <button class="math-key template-key" type="button" data-template="integral" title="插入定積分並定位至第一個佔位符">
+              <span class="integral-icon">∫<span class="limits"><span class="placeholder-box"></span><span class="placeholder-box"></span></span><span class="placeholder-box body"></span>dx</span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="limit" title="插入極限並定位至第一個佔位符">
+              <span class="limit-icon">lim<sub>x→<span class="placeholder-box"></span></sub><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key" type="button" data-template="indefinite-integral">∫ dx</button>
+            <button class="math-key" type="button" data-template="sum">Σ</button>
+            <button class="math-key" type="button" data-template="derivative">d/dx</button>
+            <button class="math-key" type="button" data-template="partial-derivative">∂/∂x</button>
+            <button class="math-key" type="button" data-template="differential">dx</button>
+            <button class="math-key" type="button" data-template="infinity">∞</button>
+            <button class="math-key" type="button" data-template="to">→</button>
+            <button class="math-key" type="button" data-template="alpha">α</button>
+          </div>
+
+          <math-field
+            id="question"
+            aria-label="數學問題"
+            placeholder="請輸入數學式或使用上方快捷鍵"
+            math-virtual-keyboard-policy="manual"
+          ></math-field>
+          <div id="latex-preview" aria-live="polite"></div>
+          <form id="form">
+            <div class="composer-actions">
+              <button class="send-button" id="send-btn" type="submit" disabled>送出問題</button>
+            </div>
+          </form>
+        </section>
+        <p id="status"></p>
+      </main>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
