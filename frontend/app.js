@@ -20,6 +20,22 @@ const loginView = document.getElementById("login-view"),
 let currentUser = null; // {user_id, username}
 let currentConvId = null;
 
+// --- 思考模式：觀念講解先思考再回答（較完整但較慢）；記在瀏覽器，下次開啟沿用 ---
+const THINK_KEY = "tutor-thinking";
+const thinkToggle = document.getElementById("think-toggle");
+try {
+  thinkToggle.checked = localStorage.getItem(THINK_KEY) === "on";
+} catch {
+  // 無痕模式等情況讀不到 localStorage，預設關閉
+}
+thinkToggle.addEventListener("change", () => {
+  try {
+    localStorage.setItem(THINK_KEY, thinkToggle.checked ? "on" : "off");
+  } catch {
+    // 存不了也沒關係，只是下次不會記得
+  }
+});
+
 // --- API Helpers ---
 async function fetchApi(path, method = "GET", body = null) {
   const opts = { method, headers: {} };
@@ -500,11 +516,12 @@ form.addEventListener("submit", async (event) => {
   }
   input.readOnly = true;
   sendBtn.disabled = true;
-  status.textContent = "正在解題…";
+  status.textContent = thinkToggle.checked ? "正在解題…（思考模式，觀念講解約需 1 分鐘）" : "正在解題…";
   try {
     const data = await fetchApi("/api/chat", "POST", {
       question,
       conversation_id: currentConvId,
+      think: thinkToggle.checked,
     });
     add(data);
     input.setValue("");

@@ -30,8 +30,12 @@ from tutor.vector_store import CHROMA_DB_DIR, OLLAMA_BASE_URL, open_vector_store
 
 
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:8b")
-NUM_CTX = 8192  # Ollama's default window is smaller and would silently cut the context
+# 所有 Qwen 呼叫都用同一個上下文長度：Ollama 遇到不同的 num_ctx 會整個重新載入模型（每次 10–40 秒）。
+# 和 mathcore.llm.client、web_app 讀同一個環境變數；Ollama 的預設值太小，也會截斷課本內容。
+NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 TEMPERATURE = 0.1
+# 教材講解不開思考模式：開啟時 qwen3 會先輸出一大段思考，每題要多等 30–50 秒
+TUTOR_REASONING = False
 
 SYSTEM_PROMPT = (
     "你是一位專業的微積分助教，請「絕對必須」全程使用繁體中文（zh-TW）作答，嚴禁出現簡體字。\n"
@@ -93,21 +97,31 @@ def open_index():
     return store
 
 
+def make_chat(temperature: float, reasoning: bool | None = None) -> ChatOllama:
+    """建立 Qwen 對話模型，固定使用 NUM_CTX（避免和其他呼叫的設定不同而重新載入模型）。"""
+    return ChatOllama(model=OLLAMA_MODEL, base_url=OLLAMA_BASE_URL, temperature=temperature,
+                      reasoning=reasoning, num_ctx=NUM_CTX)
+
+
 @lru_cache(maxsize=1)
 def _tutor() -> tuple[Retriever, ChatOllama]:
     # Translation is a one-line lookup, so thinking is turned off to keep it fast.
-    translator = ChatOllama(model=OLLAMA_MODEL, base_url=OLLAMA_BASE_URL,
-                            temperature=0, reasoning=False)
+    translator = make_chat(temperature=0, reasoning=False)
     retriever = Retriever(open_index(), load_chunk_tree(),
                           rewrite=QueryTranslator(translator, load_glossary()))
-    llm = ChatOllama(model=OLLAMA_MODEL, base_url=OLLAMA_BASE_URL,
-                     temperature=TEMPERATURE, num_ctx=NUM_CTX)
+    llm = make_chat(temperature=TEMPERATURE, reasoning=TUTOR_REASONING)
     return retriever, llm
 
 
-def ask(question: str, level_hint: str = "") -> TutorAnswer:
+@lru_cache(maxsize=1)
+def _thinking_llm() -> ChatOllama:
+    """思考模式的教材講解：先思考再回答，比較完整但較慢。上下文長度相同，切換時不會重新載入模型。"""
+    return make_chat(temperature=TEMPERATURE, reasoning=True)
+
+
+def ask(question: str, level_hint: str = "", think: bool = False) -> TutorAnswer:
     retriever, llm = _tutor()
-    return answer_with(question, retriever, llm, level_hint)
+    return answer_with(question, retriever, _thinking_llm() if think else llm, level_hint)
 
 
 def main() -> None:

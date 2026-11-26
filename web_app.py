@@ -23,6 +23,8 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("CALCULUS_TUTOR_DB", BASE_DIR / "database" / "calculus_tutor.db"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:8b")
+# 和 tutor.main_rag、mathcore.llm.client 相同：不同的 num_ctx 會讓 Ollama 重新載入整個模型
+NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 
 
 def connect_db() -> sqlite3.Connection:
@@ -183,7 +185,7 @@ def profile_status(user_id: int) -> dict:
 def ollama_json(system: str, prompt: str) -> dict:
     body = json.dumps({
         "model": OLLAMA_MODEL, "stream": False, "think": False, "format": "json",
-        "options": {"temperature": 0.2},
+        "options": {"temperature": 0.2, "num_ctx": NUM_CTX},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
     }).encode("utf-8")
     request = Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
@@ -276,12 +278,12 @@ def friendly_ollama_error(error: Exception) -> str:
         return "無法連線到 Ollama；請確認 Ollama 服務已啟動。"
     return "Ollama 回覆格式異常，請稍後再試。"
 
-def call_ollama(question: str, profile: dict | None = None):
+def call_ollama(question: str, profile: dict | None = None, think: bool = False):
     from tutor.main_rag import ask
     # main_rag.ask 有支援 level_hint 參數時才帶入；沒有就維持原行為
     if profile and "level_hint" in inspect.signature(ask).parameters:
-        return ask(question, level_hint=build_level_hint(profile))
-    return ask(question)
+        return ask(question, level_hint=build_level_hint(profile), think=think)
+    return ask(question, think=think)
 
 def demo_answer(question: str) -> str:
     return f"目前 Ollama 尚未就緒，因此這是一則示範回覆。你剛才問的是：「{question}」"
@@ -299,16 +301,16 @@ def call_engine(question: str):
     return answer_with_concepts(question, answer(question))
 
 
-def rag_reply(question: str, profile: dict | None) -> tuple[str, list[dict], list[dict], str, str | None]:
-    """教材講解模式（原本的做法）：回傳（回答, 來源, 原文, 回答來源, 提示）。"""
+def rag_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
+    """教材講解：回傳（回答, 來源, 原文, 回答來源, 提示）。think 為思考模式（較完整但較慢）。"""
     try:
-        result = call_ollama(question, profile)
+        result = call_ollama(question, profile, think=think)
         return result.answer, list(result.sources), list(getattr(result, "passages", ())), "ollama", None
     except Exception as error:  # 把攔截的範圍擴大，捕捉 LangChain 可能的錯誤
         return demo_answer(question), [], [], "demo", friendly_ollama_error(error)
 
 
-def engine_reply(question: str, profile: dict | None) -> tuple[str, list[dict], list[dict], str, str | None]:
+def engine_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
     """預設的回答方式：分流 Skill 判斷要計算（計算引擎＋課本內容）、只用課本講解，或問學生要做什麼。"""
     from tutor.engine_tutor import AnswerKind
 
@@ -321,13 +323,13 @@ def engine_reply(question: str, profile: dict | None) -> tuple[str, list[dict], 
     except Exception as error:  # 計算引擎模式出錯不應讓整個請求失敗
         return demo_answer(question), [], [], "demo", f"計算引擎模式發生錯誤（{type(error).__name__}）"
     if result.kind is AnswerKind.UNSUPPORTED:  # 分流 Skill 判斷沒有要計算的東西：只用課本講解
-        return rag_reply(question, profile)
+        return rag_reply(question, profile, think)
     if result.llm_failed:
         return demo_answer(question), [], [], "demo", _ENGINE_LLM_NOTICE
     return result.answer, list(result.sources), list(result.passages), "engine", None
 
 
-def answer_question(conversation_id: int, question: str, mode: str = "engine") -> dict:
+def answer_question(conversation_id: int, question: str, mode: str = "engine", think: bool = False) -> dict:
     question = question.strip()
     if not question:
         raise ValueError("問題不可空白")
@@ -339,7 +341,7 @@ def answer_question(conversation_id: int, question: str, mode: str = "engine") -
     user_id = user_id_of(conversation_id)
     profile = get_profile(user_id) if user_id else None
     reply = engine_reply if mode == "engine" else rag_reply
-    answer, sources, passages, source, notice = reply(question, profile)
+    answer, sources, passages, source, notice = reply(question, profile, think)
 
     record_id = save_record(conversation_id, question, answer, source, sources, passages)
     if user_id:
@@ -352,7 +354,7 @@ def answer_question(conversation_id: int, question: str, mode: str = "engine") -
             conn.execute("UPDATE conversations SET title = ? WHERE conversation_id = ?", (new_title, conversation_id))
 
     return {"record_id": record_id, "question": question, "answer": answer, "source": source,
-            "sources": sources, "notice": notice, "mode": mode}
+            "sources": sources, "notice": notice, "mode": mode, "think": think}
 
 # --- 前端網頁版型 ---
 
@@ -453,7 +455,8 @@ class AppHandler(BaseHTTPRequestHandler):
 
             elif parsed.path == "/api/chat":
                 mode = str(payload.get("mode") or "engine")  # 網頁不再傳 mode：由分流 Skill 自動判斷
-                self.send_json(200, answer_question(payload.get("conversation_id"), str(payload.get("question", "")), mode))
+                think = payload.get("think") is True  # 思考模式開關（網頁右下角）
+                self.send_json(200, answer_question(payload.get("conversation_id"), str(payload.get("question", "")), mode, think))
 
             else:
                 self.send_json(404, {"error": "找不到路徑"})

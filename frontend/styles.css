@@ -271,6 +271,14 @@ math-field:focus { outline: 3px solid #bfdbfe; border-color: #1769c2; }
 }
 .composer-actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; }
 
+/* ── 思考模式開關 ── */
+.think-toggle { display: inline-flex; align-items: center; gap: 0.45rem; color: #475569; font-weight: 600; cursor: pointer; user-select: none; }
+.think-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.think-track { position: relative; width: 2.2rem; height: 1.25rem; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
+.think-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.25rem - 4px); height: calc(1.25rem - 4px); border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25); transition: transform 0.15s; }
+.think-toggle input:checked + .think-track { background: #1769c2; }
+.think-toggle input:checked + .think-track::after { transform: translateX(0.95rem); }
+.think-toggle input:focus-visible + .think-track { outline: 2px solid #1769c2; outline-offset: 2px; }
 .assistant.engine { border-left: 4px solid #0f766e; padding-left: 0.75rem; }
 
 /* ── 計算引擎步驟的「為什麼？」說明 ── */
