@@ -286,23 +286,60 @@ def call_ollama(question: str, profile: dict | None = None):
 def demo_answer(question: str) -> str:
     return f"目前 Ollama 尚未就緒，因此這是一則示範回覆。你剛才問的是：「{question}」"
 
-def answer_question(conversation_id: int, question: str) -> dict:
+
+# 回答模式：rag＝教材講解（Qwen 參考教材回答，預設）；engine＝計算引擎（Qwen 理解題目，SymPy 計算）
+ANSWER_MODES = ("rag", "engine")
+_ENGINE_LLM_NOTICE = "無法連線到 Ollama；計算引擎模式需要 Ollama 理解題目。"
+
+
+def call_engine(question: str):
+    """計算引擎模式：先計算，再附上課本觀念說明（RAG）。"""
+    from tutor.engine_concepts import answer_with_concepts
+    from tutor.engine_tutor import answer
+    return answer_with_concepts(question, answer(question))
+
+
+def rag_reply(question: str, profile: dict | None) -> tuple[str, list[dict], list[dict], str, str | None]:
+    """教材講解模式（原本的做法）：回傳（回答, 來源, 原文, 回答來源, 提示）。"""
+    try:
+        result = call_ollama(question, profile)
+        return result.answer, list(result.sources), list(getattr(result, "passages", ())), "ollama", None
+    except Exception as error:  # 把攔截的範圍擴大，捕捉 LangChain 可能的錯誤
+        return demo_answer(question), [], [], "demo", friendly_ollama_error(error)
+
+
+def engine_reply(question: str, profile: dict | None) -> tuple[str, list[dict], list[dict], str, str | None]:
+    """預設的回答方式：分流 Skill 判斷要計算（計算引擎＋課本內容）、只用課本講解，或問學生要做什麼。"""
+    from tutor.engine_tutor import AnswerKind
+
+    try:
+        result = call_engine(question)
+    except ModuleNotFoundError as error:  # 最常見的原因：沒有用專案的虛擬環境啟動
+        notice = (f"缺少套件 {error.name}：請用專案的虛擬環境啟動（.venv/bin/python web_app.py），"
+                  "或執行 pip install -r requirement.txt")
+        return demo_answer(question), [], [], "demo", notice
+    except Exception as error:  # 計算引擎模式出錯不應讓整個請求失敗
+        return demo_answer(question), [], [], "demo", f"計算引擎模式發生錯誤（{type(error).__name__}）"
+    if result.kind is AnswerKind.UNSUPPORTED:  # 分流 Skill 判斷沒有要計算的東西：只用課本講解
+        return rag_reply(question, profile)
+    if result.llm_failed:
+        return demo_answer(question), [], [], "demo", _ENGINE_LLM_NOTICE
+    return result.answer, list(result.sources), list(result.passages), "engine", None
+
+
+def answer_question(conversation_id: int, question: str, mode: str = "engine") -> dict:
     question = question.strip()
     if not question:
         raise ValueError("問題不可空白")
     if not conversation_id:
         raise ValueError("無效的對話紀錄 ID")
+    if mode not in ANSWER_MODES:
+        raise ValueError(f"未知的回答模式：{mode}")
 
     user_id = user_id_of(conversation_id)
     profile = get_profile(user_id) if user_id else None
-    try:
-        result = call_ollama(question, profile)
-        answer, sources = result.answer, list(result.sources)
-        passages = list(getattr(result, "passages", ()))
-        source, notice = "ollama", None
-    except Exception as error:  # 把攔截的範圍擴大，捕捉 LangChain 可能的錯誤
-        answer, sources, passages = demo_answer(question), [], []
-        source, notice = "demo", friendly_ollama_error(error)
+    reply = engine_reply if mode == "engine" else rag_reply
+    answer, sources, passages, source, notice = reply(question, profile)
 
     record_id = save_record(conversation_id, question, answer, source, sources, passages)
     if user_id:
@@ -315,7 +352,7 @@ def answer_question(conversation_id: int, question: str) -> dict:
             conn.execute("UPDATE conversations SET title = ? WHERE conversation_id = ?", (new_title, conversation_id))
 
     return {"record_id": record_id, "question": question, "answer": answer, "source": source,
-            "sources": sources, "notice": notice}
+            "sources": sources, "notice": notice, "mode": mode}
 
 # --- 前端網頁版型 ---
 
@@ -415,7 +452,8 @@ class AppHandler(BaseHTTPRequestHandler):
                     self.send_json(200, profile_status(user_id))
 
             elif parsed.path == "/api/chat":
-                self.send_json(200, answer_question(payload.get("conversation_id"), str(payload.get("question", ""))))
+                mode = str(payload.get("mode") or "engine")  # 網頁不再傳 mode：由分流 Skill 自動判斷
+                self.send_json(200, answer_question(payload.get("conversation_id"), str(payload.get("question", "")), mode))
 
             else:
                 self.send_json(404, {"error": "找不到路徑"})

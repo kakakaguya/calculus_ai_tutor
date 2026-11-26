@@ -269,7 +269,35 @@ math-field:focus { outline: 3px solid #bfdbfe; border-color: #1769c2; }
   font: 12px ui-monospace,Consolas,monospace;
   overflow-wrap: anywhere;
 }
-.composer-actions { display: flex; justify-content: flex-end; margin-top: 0.75rem; }
+.composer-actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; }
+
+.assistant.engine { border-left: 4px solid #0f766e; padding-left: 0.75rem; }
+
+/* ── 計算引擎步驟的「為什麼？」說明 ── */
+.why-btn {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid #99c9c2;
+  border-radius: 99px;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.why-btn:hover { background: #ccfbf1; }
+.why-btn[aria-expanded="true"] { background: #0f766e; border-color: #0f766e; color: #fff; }
+.why-btn:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+.why-text:not([hidden]) {
+  display: block;
+  margin: 0.35rem 0 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 8px;
+  background: #f0fdfa;
+  color: #134e4a;
+  font-size: 0.92rem;
+}
 .send-button {
   border: 0;
   border-radius: 10px;

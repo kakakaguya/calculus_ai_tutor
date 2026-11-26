@@ -10,6 +10,17 @@
         tex: {
           inlineMath: [["$", "$"], ["\\(", "\\)"]],
           displayMath: [["$$", "$$"], ["\\[", "\\]"]],
+          // LLM 常寫出 MathJax 不支援的指令（bigints 套件的大積分號、自訂的微分 d），
+          // 對應到標準寫法，避免整段公式變成紅字
+          macros: {
+            bigint: "\\int",
+            bigints: "\\int",
+            bigintss: "\\int",
+            bigintsss: "\\int",
+            bigintssss: "\\int",
+            rd: "\\mathrm{d}",
+            dd: "\\mathrm{d}",
+          },
         },
       };
     </script>

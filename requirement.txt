@@ -6,3 +6,5 @@ langchain-text-splitters
 chromadb
 ollama
 pytest
+sympy>=1.13
+pyyaml

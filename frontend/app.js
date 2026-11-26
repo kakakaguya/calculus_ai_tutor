@@ -295,9 +295,15 @@ function escapeHtml(text) {
 
 function renderInline(text) {
   const codes = [];
+  const maths = [];
   let html = escapeHtml(text).replace(
     /`([^`]+)`/g,
     (_, code) => `\u0000${codes.push(code) - 1}\u0000`
+  );
+  // 數學式先收起來：裡面的 _ 和 * 是 LaTeX 的下標與乘號，不能被當成 Markdown 的斜體
+  html = html.replace(
+    /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\$[^$\n]+?\$/g,
+    (math) => `\u0001${maths.push(math) - 1}\u0001`
   );
   html = html.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
@@ -309,10 +315,27 @@ function renderInline(text) {
   html = html
     .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>")
     .replace(/(?<!_)_([^_]+)_(?!_)/g, "<em>$1</em>");
-  return html.replace(
+  html = html.replace(
     /\u0000(\d+)\u0000/g,
     (_, index) => `<code>${codes[index]}</code>`
   );
+  html = html.replace(/\u0001(\d+)\u0001/g, (_, index) => maths[index]);
+  // 計算引擎的步驟說明：⟪why⟫…⟪/why⟫ → 「為什麼？」按鈕，按了才展開（文字在前面已經跳脫過）
+  return html.replace(
+    /⟪why⟫([\s\S]*?)⟪\/why⟫/g,
+    (_, text) =>
+      `<button type="button" class="why-btn" aria-expanded="false">為什麼？</button>` +
+      `<span class="why-text" hidden>${text}</span>`
+  );
+}
+
+function toggleWhy(button) {
+  const text = button.nextElementSibling;
+  const open = button.getAttribute("aria-expanded") === "true";
+  button.setAttribute("aria-expanded", String(!open));
+  button.textContent = open ? "為什麼？" : "收起說明";
+  text.hidden = open;
+  if (!open && window.MathJax) MathJax.typesetPromise([text]);
 }
 
 function renderMarkdown(markdown) {
@@ -435,6 +458,8 @@ async function togglePassages(button) {
 chat.addEventListener("click", (e) => {
   const b = e.target.closest(".source-link");
   if (b) togglePassages(b);
+  const why = e.target.closest(".why-btn");
+  if (why) toggleWhy(why);
 });
 
 // --- Add Chat Record ---
@@ -448,11 +473,13 @@ function add(record) {
   q.className = "user";
   q.textContent = "你：" + record.question;
   const a = document.createElement("div");
-  const isDemo = record.answer_source === "demo" || record.source === "demo";
-  a.className = "assistant " + (isDemo ? "demo" : "");
+  const source = record.answer_source || record.source;
+  const isDemo = source === "demo";
+  const label = isDemo ? "示範回覆" : source === "engine" ? "計算引擎回覆" : "Ollama 回覆";
+  a.className = "assistant " + (isDemo ? "demo" : source === "engine" ? "engine" : "");
   a.innerHTML =
     "<strong>" +
-    (isDemo ? "示範回覆" : "Ollama 回覆") +
+    label +
     "</strong>" +
     renderMarkdown(record.answer) +
     renderSources(record.sources, record.record_id);
@@ -473,7 +500,7 @@ form.addEventListener("submit", async (event) => {
   }
   input.readOnly = true;
   sendBtn.disabled = true;
-  status.textContent = "正在送往 Ollama…";
+  status.textContent = "正在解題…";
   try {
     const data = await fetchApi("/api/chat", "POST", {
       question,
@@ -482,7 +509,7 @@ form.addEventListener("submit", async (event) => {
     add(data);
     input.setValue("");
     updatePreview();
-    status.textContent = data.notice || "已收到 Ollama 回覆。";
+    status.textContent = data.notice || (data.source === "engine" ? "計算引擎已完成。" : "已收到 Ollama 回覆。");
     loadProfile();
     setTimeout(loadProfile, 20000);
     // 若這是新對話的第一個問題，重新載入左側選單以更新標題
