@@ -12,6 +12,7 @@
           displayMath: [["$$", "$$"], ["\\[", "\\]"]],
           // LLM 常寫出 MathJax 不支援的指令（bigints 套件的大積分號、自訂的微分 d），
           // 對應到標準寫法，避免整段公式變成紅字
+        
           macros: {
             bigint: "\\int",
             bigints: "\\int",
@@ -129,6 +130,25 @@
             <button class="math-key" type="button" data-template="alpha">α</button>
           </div>
 
+          <div class="ocr-toolbar" style="margin-top: 0.85rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+            <input type="file" id="image-input" accept="image/*" hidden />
+            <button type="button" id="upload-img-btn" class="math-tab">📷 上傳題目圖片（或 Ctrl+V 貼上）</button>
+            <span id="ocr-status" style="font-size: 0.85rem; color: #64748b;"></span>
+          </div>
+
+          <div id="ocr-panel" hidden style="margin-top: 0.6rem; padding: 0.75rem; border: 1px dashed #94a3b8; border-radius: 10px; background: #f8fafc;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
+              <img id="ocr-preview-img" alt="題目預覽" style="max-height: 140px; max-width: 100%; border-radius: 6px; border: 1px solid #cbd5e1;" />
+              <button type="button" id="clear-ocr-btn" class="logout-btn" style="font-size: 0.85rem;">✕ 移除圖片</button>
+            </div>
+            <div id="ocr-text-wrap" hidden style="margin-top: 0.6rem;">
+              <label for="ocr-text-input" style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.25rem;">
+                辨識出的題目敘述（可直接修改，送出時會一併傳給助教）：
+              </label>
+              <textarea id="ocr-text-input" rows="2" style="width: 100%; box-sizing: border-box; padding: 0.5rem; border: 1px solid #94a3b8; border-radius: 8px; font-family: inherit;"></textarea>
+            </div>
+          </div>
+          
           <math-field
             id="question"
             aria-label="數學問題"

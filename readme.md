@@ -10,6 +10,7 @@
   ```bash
   ollama pull qwen3:8b
   ollama pull nomic-embed-text
+  ollama pull qwen2.5vl:7b
   ```
 
 ## 安裝

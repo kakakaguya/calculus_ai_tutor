@@ -23,6 +23,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("CALCULUS_TUTOR_DB", BASE_DIR / "database" / "calculus_tutor.db"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:8b")
+OLLAMA_VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
 # 和 tutor.main_rag、mathcore.llm.client 相同：不同的 num_ctx 會讓 Ollama 重新載入整個模型
 NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 
@@ -194,6 +195,38 @@ def ollama_json(system: str, prompt: str) -> dict:
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     return json.loads(text)
 
+
+def ocr_image(image_base64: str) -> dict:
+    """呼叫 Ollama 視覺模型辨識圖片中的微積分題目與 LaTeX 公式。"""
+    if "," in image_base64:
+        image_base64 = image_base64.split(",", 1)[1]
+
+    prompt = (
+        "你是一個精準的數學題目 OCR 轉錄員。請辨識圖片中的微積分題目或數學公式。\n"
+        "嚴格遵守以下規則：\n"
+        "1. 不要計算答案、化簡或給出解題步驟，只忠實轉錄圖片內容。\n"
+        "2. 輸出 JSON 格式，包含兩個欄位：\n"
+        '   - "text"：完整題目文字（含中文或英文敘述，行內數學公式請用 $...$ 包起來）。\n'
+        '   - "latex"：如果圖片中只有單純的數學式（沒有文字敘述），請填入純 LaTeX（不含 $ 符號）；如果有文字敘述，此欄留空字串 ""。'
+    )
+    body = json.dumps({
+        "model": OLLAMA_VISION_MODEL,
+        "stream": False,
+        "format": "json",
+        "options": {"temperature": 0.1, "num_ctx": NUM_CTX},
+        "messages": [
+            {"role": "user", "content": prompt, "images": [image_base64]}
+        ],
+    }).encode("utf-8")
+
+    request = Request(OLLAMA_URL, data=body, headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=180) as response:
+        content = json.loads(response.read().decode("utf-8"))["message"]["content"]
+    result = json.loads(content)
+    return {
+        "text": str(result.get("text", "")).strip(),
+        "latex": str(result.get("latex", "")).strip(),
+    }
 
 def analyze_profile(user_id: int) -> dict | None:
     questions = recent_questions(user_id)
@@ -457,6 +490,16 @@ class AppHandler(BaseHTTPRequestHandler):
                 mode = str(payload.get("mode") or "engine")  # 網頁不再傳 mode：由分流 Skill 自動判斷
                 think = payload.get("think") is True  # 思考模式開關（網頁右下角）
                 self.send_json(200, answer_question(payload.get("conversation_id"), str(payload.get("question", "")), mode, think))
+
+            elif parsed.path == "/api/ocr":
+                image_data = str(payload.get("image") or "").strip()
+                if not image_data:
+                    self.send_json(400, {"error": "未收到圖片資料"})
+                    return
+                try:
+                    self.send_json(200, ocr_image(image_data))
+                except Exception as error:
+                    self.send_json(502, {"error": friendly_ollama_error(error)})
 
             else:
                 self.send_json(404, {"error": "找不到路徑"})
