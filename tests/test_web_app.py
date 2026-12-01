@@ -154,55 +154,88 @@ class WebAppTests(unittest.TestCase):
         self.assertEqual(chat["question"], question)
         self.assertEqual(self.app.get_history(self.conv_id)[-1]["question"], question)
 
+    def _read_frontend(self):
+        frontend_dir = Path(self.app.FRONTEND_DIR)
+        return (
+            (frontend_dir / "index.html").read_text(encoding="utf-8"),
+            (frontend_dir / "app.js").read_text(encoding="utf-8"),
+            (frontend_dir / "styles.css").read_text(encoding="utf-8"),
+        )
+
     def test_page_contains_mathlive_tabbed_keyboard_and_mathjax(self):
-        page = self.app.PAGE
-        self.assertIn('<math-field id="question"', page)
-        self.assertIn('math-virtual-keyboard-policy="manual"', page)
-        self.assertIn('https://unpkg.com/mathlive?module', page)
-        self.assertIn('role="tablist"', page)
-        self.assertIn('data-tab="calculus"', page)
-        self.assertIn('key-panel', page)
-        self.assertIn('CSS Grid', page.replace('grid-template-columns', 'CSS Grid'))
-        self.assertIn(r'\\placeholder{?}', page)
-        self.assertIn("selectionMode:'placeholder'", page)
-        self.assertIn("input.getValue('latex')", page)
-        self.assertIn('placeholder-box', page)
-        self.assertIn('textContent=', page)
-        self.assertIn('MathJax.typesetPromise', page)
-        self.assertIn('renderSources', page)
-        self.assertIn('/api/passages', page)
+        html, js, css = self._read_frontend()
+        self.assertIn("<math-field", html)
+        self.assertIn('id="question"', html)
+        self.assertIn('math-virtual-keyboard-policy="manual"', html)
+        self.assertIn('https://unpkg.com/mathlive?module', html)
+        self.assertIn('role="tablist"', html)
+        self.assertIn('data-tab="calculus"', html)
+        self.assertIn('key-panel', html)
+        self.assertIn('grid-template-columns', css)
+        self.assertIn('grid-auto-flow: column', css)
+        self.assertIn(r'\\placeholder{?}', js)
+        self.assertIn('selectionMode: "placeholder"', js)
+        self.assertIn('input.getValue("latex")', js)
+        self.assertIn('placeholder-box', html)
+        self.assertIn('textContent =', js)
+        self.assertIn('MathJax.typesetPromise', js)
+        self.assertIn('renderSources', js)
+        self.assertIn('/api/passages', js)
 
     def test_page_restores_markdown_and_math_block_rendering(self):
-        page = self.app.PAGE
-        self.assertIn("function renderInline(text)", page)
-        self.assertIn("function renderMarkdown(markdown)", page)
-        self.assertIn("line.match(/^(#{1,6})\\s+(.+)$/)", page)
-        self.assertIn("<strong>", page)
-        self.assertIn("<blockquote>", page)
-        self.assertIn("<pre><code>", page)
-        self.assertIn("if(line.trim()==='$$')", page)
-        self.assertIn("math.push(line)", page)
-        self.assertIn("escapeHtml(math.join('\\n'))", page)
+        _, js, _ = self._read_frontend()
+        self.assertIn("function renderInline(text)", js)
+        self.assertIn("function renderMarkdown(markdown)", js)
+        self.assertIn("line.match(/^(#{1,6})\\s+(.+)$/)", js)
+        self.assertIn("<strong>", js)
+        self.assertIn("<blockquote>", js)
+        self.assertIn("<pre><code>", js)
+        self.assertIn('if (line.trim() === "$$")', js)
+        self.assertIn("math.push(line);", js)
+        self.assertIn('escapeHtml(math.join("\\n"))', js)
 
     def test_all_keyboard_buttons_use_named_templates(self):
-        page = self.app.PAGE
-        self.assertNotIn("data-latex=", page)
-        self.assertIn("button.dataset.template", page)
+        import re
+        html, js, css = self._read_frontend()
+        self.assertNotIn("data-latex=", html)
+        self.assertIn("button.dataset.template", js)
+
+        expected_counts = {"basic": 24, "functions": 7, "trig": 13, "calculus": 16}
+        for panel, count in expected_counts.items():
+            match = re.search(
+                rf'<div id="panel-{panel}"[^>]*>(.*?)</div>', html, re.DOTALL
+            )
+            self.assertIsNotNone(match, f"找不到 panel-{panel}")
+            panel_templates = re.findall(r'data-template="([^"]+)"', match.group(1))
+            self.assertEqual(len(panel_templates), count, f"panel-{panel} 按鈕數量不符")
+            for name in panel_templates:
+                has_key = f'"{name}":' in js or f"{name}:" in js
+                self.assertTrue(has_key, f"templates 缺少 {name}")
+
         for template in (
-            "digit-0", "times", "power", "fraction", "function", "log",
-            "sin", "integral", "limit", "indefinite-integral", "sum",
-            "derivative", "partial-derivative", "infinity", "alpha",
+            "digit-0", "times", "lt", "gt", "le", "ge", "power", "fraction",
+            "function", "log", "square", "abs",
+            "sin", "cos", "tan", "cot", "sec", "csc",
+            "arcsin", "arccos", "arctan", "arccot", "arcsec", "arccsc", "pi",
+            "limit", "limit-right", "limit-left", "infinity",
+            "derivative", "derivative-var", "higher-derivative", "partial-derivative",
+            "indefinite-integral", "indefinite-integral-var", "integral", "sum",
+            "leibniz-derivative", "lagrange-derivative", "differential", "sequence-term",
         ):
-            self.assertIn(f'data-template="{template}"', page)
-        self.assertIn(
-            "selectionMode:'placeholder'", page
-        )
-        self.assertIn(r"power:'x^{\\placeholder{?}}'", page)
-        self.assertIn(r"fraction:'\\frac{\\placeholder{?}}{\\placeholder{?}}'", page)
-        self.assertIn("background:#fff;color:#000", page)
-        self.assertIn("math-field::part(virtual-keyboard-toggle)", page)
-        self.assertIn("math-field::part(menu-toggle)", page)
-        self.assertNotIn("background:linear-gradient", page)
+            self.assertIn(f'data-template="{template}"', html)
+
+        self.assertIn('selectionMode: "placeholder"', js)
+        self.assertIn(r'power: "x^{\\placeholder{?}}"', js)
+        self.assertIn(r'square: "^{2}"', js)
+        self.assertIn(r'abs: "\\left|\\placeholder{?}\\right|"', js)
+        self.assertIn(r'arccot: "\\operatorname{arccot}(\\placeholder{?})"', js)
+        self.assertIn(r'"limit-right": "\\lim_{\\placeholder{?}\\to\\placeholder{?}^{+}} \\placeholder{?}"', js)
+        self.assertIn(r'integral: "\\int_{\\placeholder{?}}^{\\placeholder{?}} \\placeholder{?} \\, d\\placeholder{?}"', js)
+        self.assertIn(r'sum: "\\sum_{\\placeholder{?}=\\placeholder{?}}^{\\placeholder{?}} \\placeholder{?}"', js)
+        self.assertIn("background: #fff;\n  color: #000;", css)
+        self.assertIn("math-field::part(virtual-keyboard-toggle)", css)
+        self.assertIn("math-field::part(menu-toggle)", css)
+        self.assertNotIn("background:linear-gradient", css)
 
 
 if __name__ == "__main__":

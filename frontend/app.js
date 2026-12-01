@@ -235,6 +235,7 @@ refreshProfileBtn.addEventListener("click", async () => {
 
 // --- Math Composer Logic ---
 const templates = {
+  // 基本運算
   "+": "+", "-": "-", ".": ".", "=": "=", "(": "(", ")": ")",
   "digit-0": "0", "digit-1": "1", "digit-2": "2", "digit-3": "3",
   "digit-4": "4", "digit-5": "5", "digit-6": "6", "digit-7": "7",
@@ -242,28 +243,58 @@ const templates = {
   plus: "+", minus: "-", decimal: ".", equals: "=",
   "left-paren": "(", "right-paren": ")",
   times: "\\times", divide: "\\div",
+  lt: "<", gt: ">", le: "\\le", ge: "\\ge",
   power: "x^{\\placeholder{?}}",
   fraction: "\\frac{\\placeholder{?}}{\\placeholder{?}}",
+
+  // 函數與對數
   function: "f(\\placeholder{?})",
   log: "\\log_{\\placeholder{?}}(\\placeholder{?})",
   ln: "\\ln(\\placeholder{?})",
   exp: "\\exp(\\placeholder{?})",
   sqrt: "\\sqrt{\\placeholder{?}}",
+  square: "^{2}",
+  abs: "\\left|\\placeholder{?}\\right|",
+
+  // 三角函數（六大三角 + 六大反三角 + π）
   sin: "\\sin(\\placeholder{?})",
   cos: "\\cos(\\placeholder{?})",
   tan: "\\tan(\\placeholder{?})",
+  cot: "\\cot(\\placeholder{?})",
+  sec: "\\sec(\\placeholder{?})",
+  csc: "\\csc(\\placeholder{?})",
   arcsin: "\\arcsin(\\placeholder{?})",
+  arccos: "\\arccos(\\placeholder{?})",
+  arctan: "\\arctan(\\placeholder{?})",
+  arccot: "\\operatorname{arccot}(\\placeholder{?})",
+  arcsec: "\\operatorname{arcsec}(\\placeholder{?})",
+  arccsc: "\\operatorname{arccsc}(\\placeholder{?})",
   pi: "\\pi",
-  integral: "\\int_{\\placeholder{?}}^{\\placeholder{?}} \\placeholder{?} \\, dx",
-  limit: "\\lim_{x\\to\\placeholder{?}} \\placeholder{?}",
-  "indefinite-integral": "\\int \\placeholder{?} \\, dx",
-  sum: "\\sum_{\\placeholder{?}}^{\\placeholder{?}}",
-  derivative: "\\frac{d}{dx}",
-  "partial-derivative": "\\frac{\\partial}{\\partial x}",
-  differential: "dx",
+
+  // 微積分與極限（4×4）
+  // 第一欄：極限與無窮
+  limit: "\\lim_{\\placeholder{?}\\to\\placeholder{?}} \\placeholder{?}",
+  "limit-right": "\\lim_{\\placeholder{?}\\to\\placeholder{?}^{+}} \\placeholder{?}",
+  "limit-left": "\\lim_{\\placeholder{?}\\to\\placeholder{?}^{-}} \\placeholder{?}",
   infinity: "\\infty",
-  to: "\\to",
-  alpha: "\\alpha",
+
+  // 第二欄：微分與偏導
+  derivative: "\\frac{d}{dx} \\placeholder{?}",
+  "derivative-var": "\\frac{d}{d\\placeholder{?}} \\placeholder{?}",
+  "higher-derivative": "\\frac{d^{\\placeholder{?}}}{dx^{\\placeholder{?}}} \\placeholder{?}",
+  "partial-derivative": "\\frac{\\partial}{\\partial x} \\placeholder{?}",
+
+  // 第三欄：積分與級數
+  "indefinite-integral": "\\int \\placeholder{?} \\, dx",
+  "indefinite-integral-var": "\\int \\placeholder{?} \\, d\\placeholder{?}",
+  integral: "\\int_{\\placeholder{?}}^{\\placeholder{?}} \\placeholder{?} \\, d\\placeholder{?}",
+  sum: "\\sum_{\\placeholder{?}=\\placeholder{?}}^{\\placeholder{?}} \\placeholder{?}",
+
+  // 第四欄：隱函數與常用符號
+  "leibniz-derivative": "\\frac{dy}{dx}",
+  "lagrange-derivative": "y'",
+  differential: "dx",
+  "sequence-term": "a_{n}",
 };
 
 function latexValue() {

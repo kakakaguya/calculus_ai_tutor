@@ -80,21 +80,28 @@
             <button class="math-key" type="button" data-template="digit-9">9</button>
             <button class="math-key" type="button" data-template="plus">+</button>
             <button class="math-key" type="button" data-template="minus">−</button>
+            <button class="math-key" type="button" data-template="lt">&lt;</button>
+
             <button class="math-key" type="button" data-template="digit-4">4</button>
             <button class="math-key" type="button" data-template="digit-5">5</button>
             <button class="math-key" type="button" data-template="digit-6">6</button>
             <button class="math-key" type="button" data-template="times">×</button>
             <button class="math-key" type="button" data-template="divide">÷</button>
+            <button class="math-key" type="button" data-template="gt">&gt;</button>
+
             <button class="math-key" type="button" data-template="digit-1">1</button>
             <button class="math-key" type="button" data-template="digit-2">2</button>
             <button class="math-key" type="button" data-template="digit-3">3</button>
             <button class="math-key" type="button" data-template="left-paren">(</button>
             <button class="math-key" type="button" data-template="right-paren">)</button>
+            <button class="math-key" type="button" data-template="le">≤</button>
+
             <button class="math-key" type="button" data-template="digit-0">0</button>
             <button class="math-key" type="button" data-template="decimal">.</button>
             <button class="math-key" type="button" data-template="equals">=</button>
             <button class="math-key" type="button" data-template="power">xⁿ</button>
             <button class="math-key" type="button" data-template="fraction">a⁄b</button>
+            <button class="math-key" type="button" data-template="ge">≥</button>
           </div>
 
           <div id="panel-functions" class="key-panel" role="tabpanel" data-panel="functions" hidden>
@@ -103,31 +110,74 @@
             <button class="math-key" type="button" data-template="ln">ln</button>
             <button class="math-key" type="button" data-template="exp">exp</button>
             <button class="math-key" type="button" data-template="sqrt">√</button>
+            <button class="math-key" type="button" data-template="square" title="為前項加上平方（^2）">x²</button>
+            <button class="math-key template-key" type="button" data-template="abs" title="插入絕對值">|<span class="placeholder-box"></span>|</button>
           </div>
 
           <div id="panel-trig" class="key-panel" role="tabpanel" data-panel="trig" hidden>
             <button class="math-key" type="button" data-template="sin">sin</button>
             <button class="math-key" type="button" data-template="cos">cos</button>
             <button class="math-key" type="button" data-template="tan">tan</button>
-            <button class="math-key" type="button" data-template="arcsin">sin⁻¹</button>
+            <button class="math-key" type="button" data-template="cot">cot</button>
+            <button class="math-key" type="button" data-template="sec">sec</button>
+            <button class="math-key" type="button" data-template="csc">csc</button>
+            <button class="math-key" type="button" data-template="arcsin">arcsin</button>
+            <button class="math-key" type="button" data-template="arccos">arccos</button>
+            <button class="math-key" type="button" data-template="arctan">arctan</button>
+            <button class="math-key" type="button" data-template="arccot">arccot</button>
+            <button class="math-key" type="button" data-template="arcsec">arcsec</button>
+            <button class="math-key" type="button" data-template="arccsc">arccsc</button>
             <button class="math-key" type="button" data-template="pi">π</button>
           </div>
 
           <div id="panel-calculus" class="key-panel" role="tabpanel" data-panel="calculus" hidden>
+            <!-- 第一欄：極限與無窮 -->
+            <button class="math-key template-key" type="button" data-template="limit" title="插入一般雙邊極限並定位至第一個佔位符">
+              <span class="limit-icon">lim<sub><span class="placeholder-box sm"></span>→<span class="placeholder-box sm"></span></sub><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="limit-right" title="插入右極限（正極限）並定位至第一個佔位符">
+              <span class="limit-icon">lim<sub><span class="placeholder-box sm"></span>→<span class="placeholder-box sm"></span><sup>+</sup></sub><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="limit-left" title="插入左極限（負極限）並定位至第一個佔位符">
+              <span class="limit-icon">lim<sub><span class="placeholder-box sm"></span>→<span class="placeholder-box sm"></span><sup>−</sup></sub><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key" type="button" data-template="infinity" title="插入無窮大">∞</button>
+
+            <!-- 第二欄：微分與偏導 -->
+            <button class="math-key template-key" type="button" data-template="derivative" title="對 x 求一階導數">
+              <span class="op-icon"><span class="frac-icon"><span class="num">d</span><span class="den">dx</span></span><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="derivative-var" title="自訂變數一階導數">
+              <span class="op-icon"><span class="frac-icon"><span class="num">d</span><span class="den">d<span class="placeholder-box sm"></span></span></span><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="higher-derivative" title="高階導數">
+              <span class="op-icon"><span class="frac-icon"><span class="num">d<sup><span class="placeholder-box xs"></span></sup></span><span class="den">dx<sup><span class="placeholder-box xs"></span></sup></span></span><span class="placeholder-box body"></span></span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="partial-derivative" title="對 x 求偏導數">
+              <span class="op-icon"><span class="frac-icon"><span class="num">∂</span><span class="den">∂x</span></span><span class="placeholder-box body"></span></span>
+            </button>
+
+            <!-- 第三欄：積分與級數 -->
+            <button class="math-key template-key" type="button" data-template="indefinite-integral" title="對 x 的不定積分">
+              <span class="integral-icon">∫<span class="placeholder-box body"></span>dx</span>
+            </button>
+            <button class="math-key template-key" type="button" data-template="indefinite-integral-var" title="自訂變數不定積分">
+              <span class="integral-icon">∫<span class="placeholder-box body"></span>d<span class="placeholder-box sm"></span></span>
+            </button>
             <button class="math-key template-key" type="button" data-template="integral" title="插入定積分並定位至第一個佔位符">
-              <span class="integral-icon">∫<span class="limits"><span class="placeholder-box"></span><span class="placeholder-box"></span></span><span class="placeholder-box body"></span>dx</span>
+              <span class="integral-icon">∫<span class="limits"><span class="placeholder-box xs"></span><span class="placeholder-box xs"></span></span><span class="placeholder-box body"></span>d<span class="placeholder-box sm"></span></span>
             </button>
-            <button class="math-key template-key" type="button" data-template="limit" title="插入極限並定位至第一個佔位符">
-              <span class="limit-icon">lim<sub>x→<span class="placeholder-box"></span></sub><span class="placeholder-box body"></span></span>
+            <button class="math-key template-key" type="button" data-template="sum" title="西格瑪求和 / 無窮級數">
+              <span class="sum-icon">∑<span class="limits"><span class="placeholder-box xs"></span><span><span class="placeholder-box xs"></span>=<span class="placeholder-box xs"></span></span></span><span class="placeholder-box body"></span></span>
             </button>
-            <button class="math-key" type="button" data-template="indefinite-integral">∫ dx</button>
-            <button class="math-key" type="button" data-template="sum">Σ</button>
-            <button class="math-key" type="button" data-template="derivative">d/dx</button>
-            <button class="math-key" type="button" data-template="partial-derivative">∂/∂x</button>
-            <button class="math-key" type="button" data-template="differential">dx</button>
-            <button class="math-key" type="button" data-template="infinity">∞</button>
-            <button class="math-key" type="button" data-template="to">→</button>
-            <button class="math-key" type="button" data-template="alpha">α</button>
+
+            <!-- 第四欄：隱函數與常用符號 -->
+            <button class="math-key template-key" type="button" data-template="leibniz-derivative" title="萊布尼茲導數符號">
+              <span class="frac-icon"><span class="num">dy</span><span class="den">dx</span></span>
+            </button>
+            <button class="math-key" type="button" data-template="lagrange-derivative" title="拉格朗日一階導數符號">y′</button>
+            <button class="math-key" type="button" data-template="differential" title="微分量">dx</button>
+            <button class="math-key" type="button" data-template="sequence-term" title="數列第 n 項">a<sub>n</sub></button>
           </div>
 
           <div class="ocr-toolbar" style="margin-top: 0.85rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">

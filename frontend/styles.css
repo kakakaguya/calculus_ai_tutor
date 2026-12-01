@@ -209,9 +209,21 @@ body {
   gap: 0.55rem;
   padding-top: 0.85rem;
 }
+.key-panel[data-panel="basic"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.key-panel[data-panel="functions"] { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.key-panel[data-panel="trig"] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.key-panel[data-panel="calculus"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(56px, auto));
+  grid-auto-flow: column;
+}
 .key-panel.is-active { display: grid; }
 .math-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 52px;
+  padding: 0.25rem 0.35rem;
   border: 1px solid #000;
   border-radius: 4px;
   background: #fff;
@@ -224,14 +236,27 @@ body {
 .math-key:active { transform: translateY(1px); }
 .math-key:disabled { opacity: 0.5; cursor: wait; }
 .template-key { font-size: 0.9rem; }
-.integral-icon,.limit-icon {
+.integral-icon,.limit-icon,.sum-icon,.op-icon {
   display: inline-grid;
   grid-auto-flow: column;
   align-items: center;
   gap: 0.12rem;
   font-family: serif;
+  line-height: 1.1;
 }
-.integral-icon .limits { display: grid; gap: 2px; font-size: 0.55em; }
+.integral-icon .limits,.sum-icon .limits { display: grid; gap: 2px; font-size: 0.55em; justify-items: center; }
+.frac-icon {
+  display: inline-grid;
+  justify-items: center;
+  font-family: serif;
+  font-size: 0.78em;
+  line-height: 1.1;
+}
+.frac-icon .num {
+  padding: 0 0.2rem 1px;
+  border-bottom: 1.5px solid currentColor;
+}
+.frac-icon .den { padding: 1px 0.2rem 0; }
 .placeholder-box {
   display: inline-block;
   min-width: 1.05em;
@@ -240,9 +265,12 @@ body {
   border-radius: 3px;
   vertical-align: middle;
 }
-.integral-icon .body { min-width: 1.35em; }
+.placeholder-box.sm { min-width: 0.75em; height: 0.68em; }
+.placeholder-box.xs { min-width: 0.6em; height: 0.58em; }
+.integral-icon .body,.sum-icon .body,.op-icon .body { min-width: 1.2em; }
 .limit-icon sub { font-size: 0.58em; }
-.limit-icon .body { margin-left: 0.2rem; }
+.limit-icon sup { font-size: 0.78em; }
+.limit-icon .body { margin-left: 0.16rem; }
 
 math-field {
   display: block;
@@ -341,8 +369,9 @@ math-field:focus { outline: 3px solid #bfdbfe; border-color: #1769c2; }
 }
 @media (max-width: 520px) {
   .math-composer { padding: 0.75rem; }
-  .key-panel { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
-  .math-key { min-height: 48px; font-size: 0.9rem; }
-  .template-key { font-size: 0.8rem; }
+  .key-panel,.key-panel[data-panel] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
+  .key-panel[data-panel="calculus"] { grid-template-rows: repeat(4, minmax(48px, auto)); }
+  .math-key { min-height: 48px; font-size: 0.88rem; padding: 0.2rem; }
+  .template-key { font-size: 0.78rem; }
   .send-button { width: 100%; }
 }
