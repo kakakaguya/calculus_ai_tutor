@@ -9,6 +9,10 @@ from urllib.request import Request, urlopen
 import json
 
 from tutor.main_rag import TutorAnswer
+from tutor.steps_tutor import Routing
+
+TEXTBOOK = Routing("textbook", (), "只問觀念")
+COMPUTE = Routing("compute", ("manual-differentiation",), "有一個導數要算")
 
 
 class WebAppTests(unittest.TestCase):
@@ -20,6 +24,10 @@ class WebAppTests(unittest.TestCase):
         import web_app
 
         self.app = importlib.reload(web_app)
+        # 預設把分流固定為「純 RAG」，測試不連到真的 Ollama；需要計算的測試再自行替換
+        route_patch = patch.object(self.app, "call_route", return_value=TEXTBOOK)
+        self.route = route_patch.start()
+        self.addCleanup(route_patch.stop)
         with self.app.connect_db() as conn:
             conn.executescript("""
                 CREATE TABLE users (user_id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, email TEXT UNIQUE, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
@@ -137,6 +145,75 @@ class WebAppTests(unittest.TestCase):
             history = json.loads(response.read().decode())
         self.assertEqual(chat["source"], "ollama")
         self.assertEqual(history[-1]["question"], "HTTP 測試")
+
+    def test_default_route_textbook_uses_plain_rag_and_never_computes(self):
+        with patch.object(self.app, "call_ollama", return_value=TutorAnswer("觀念回答", ())), \
+             patch.object(self.app, "call_steps") as steps:
+            result = self.app.answer_question(self.conv_id, "要怎麼解這類積分？")
+        self.assertEqual(result["source"], "ollama")
+        self.assertEqual(result["mode"], "steps")
+        steps.assert_not_called()
+        self.route.assert_called_once_with("要怎麼解這類積分？")
+
+    def test_default_route_compute_answers_with_steps_and_sources(self):
+        sources = ({"number": 1, "label": "2.5 The Chain Rule"},)
+        self.route.return_value = COMPUTE
+        with patch.object(self.app, "call_steps", return_value=TutorAnswer("**答案**：1［1］", sources)) as call, \
+             patch.object(self.app, "call_ollama") as rag:
+            result = self.app.answer_question(self.conv_id, "求導數", think=True)
+        self.assertEqual(result["source"], "steps")
+        self.assertEqual(result["answer"], "**答案**：1［1］")
+        self.assertEqual(result["sources"], list(sources))
+        self.assertEqual(call.call_args.args[:2], ("求導數", ("manual-differentiation",)))
+        self.assertTrue(call.call_args.args[3])
+        rag.assert_not_called()
+        self.assertEqual(self.app.get_history(self.conv_id)[-1]["answer_source"], "steps")
+
+    def test_compute_failure_uses_marked_demo_with_notice(self):
+        from urllib.error import URLError
+        self.route.return_value = COMPUTE
+        with patch.object(self.app, "call_steps", side_effect=URLError("refused")):
+            result = self.app.answer_question(self.conv_id, "求導數")
+        self.assertEqual(result["source"], "demo")
+        self.assertIn("無法連線到 Ollama", result["notice"])
+
+    def test_routing_failure_uses_marked_demo_with_notice(self):
+        from urllib.error import URLError
+        self.route.side_effect = URLError("refused")
+        result = self.app.answer_question(self.conv_id, "求導數")
+        self.assertEqual(result["source"], "demo")
+        self.assertIn("無法連線到 Ollama", result["notice"])
+
+    def test_page_has_sympy_switch_with_tradeoff_label_and_labels_step_answers(self):
+        html, js, _ = self._read_frontend()
+        self.assertIn('id="sympy-toggle"', html)
+        self.assertIn("SymPy 模式", html)
+        self.assertIn("計算較快", html)
+        self.assertIn("非計算部分錯誤較多", html)
+        self.assertIn('mode: sympyToggle.checked ? "engine" : undefined', js)
+        self.assertIn('source === "steps"', js)
+
+    def test_http_chat_with_engine_mode_uses_sympy(self):
+        base_url = f"http://127.0.0.1:{self.server.server_port}"
+        request = Request(
+            base_url + "/api/chat",
+            data=json.dumps({"question": "求導數", "conversation_id": self.conv_id, "mode": "engine"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        reply = ("**題目理解**：求導數\n\n**答案**：x", [], [], "engine", None)
+        with patch.object(self.app, "engine_reply", return_value=reply) as engine, \
+             patch.object(self.app, "steps_reply") as steps:
+            with urlopen(request) as response:
+                chat = json.loads(response.read().decode())
+        self.assertEqual(chat["source"], "engine")
+        self.assertEqual(chat["mode"], "engine")
+        engine.assert_called_once()
+        steps.assert_not_called()
+
+    def test_list_items_keep_their_numbers_and_indented_continuation_lines(self):
+        _, js, _ = self._read_frontend()
+        self.assertIn('<li value="${ordered[1]}">', js)
+        self.assertIn("const continuation = list && /^\\s{2,}\\S/.test(line);", js)
 
     def test_latex_and_newlines_are_sent_and_saved_verbatim(self):
         base_url = f"http://127.0.0.1:{self.server.server_port}"

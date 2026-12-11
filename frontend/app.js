@@ -44,6 +44,22 @@ thinkToggle.addEventListener("change", () => {
   }
 });
 
+// --- SymPy 模式：計算交給 SymPy 計算引擎（較快，但非計算部分錯誤較多）；記在瀏覽器，下次開啟沿用 ---
+const SYMPY_KEY = "tutor-sympy";
+const sympyToggle = document.getElementById("sympy-toggle");
+try {
+  sympyToggle.checked = localStorage.getItem(SYMPY_KEY) === "on";
+} catch {
+  // 讀不到 localStorage 時預設關閉（一般模式）
+}
+sympyToggle.addEventListener("change", () => {
+  try {
+    localStorage.setItem(SYMPY_KEY, sympyToggle.checked ? "on" : "off");
+  } catch {
+    // 存不了也沒關係，只是下次不會記得
+  }
+});
+
 // --- API Helpers ---
 async function fetchApi(path, method = "GET", body = null) {
   const opts = { method, headers: {} };
@@ -429,9 +445,15 @@ function renderMarkdown(markdown) {
     }
     if (code !== null) { code.push(line); continue; }
     if (!line.trim()) { closeList(); continue; }
+    // 清單項目下方縮排的行（例如解題步驟的「理由：」）接在同一項裡，不中斷清單
+    const continuation = list && /^\s{2,}\S/.test(line);
+    if (continuation && !/^\s*([-*+]|\d+[.)])\s/.test(line)) {
+      html = html.slice(0, -"</li>".length) + `<br>${renderInline(line.trim())}</li>`;
+      continue;
+    }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
     const unordered = line.match(/^[-*+]\s+(.+)$/);
-    const ordered = line.match(/^\d+[.)]\s+(.+)$/);
+    const ordered = line.match(/^(\d+)[.)]\s+(.+)$/);
     if (heading) {
       closeList();
       const level = heading[1].length;
@@ -447,7 +469,10 @@ function renderMarkdown(markdown) {
     if (unordered || ordered) {
       const tag = unordered ? "ul" : "ol";
       if (list !== tag) { closeList(); list = tag; html += `<${tag}>`; }
-      html += `<li>${renderInline((unordered || ordered)[1])}</li>`;
+      // 有序清單保留原本的編號：清單被其他內容打斷後，編號才不會又從 1 開始
+      html += ordered
+        ? `<li value="${ordered[1]}">${renderInline(ordered[2])}</li>`
+        : `<li>${renderInline(unordered[1])}</li>`;
       continue;
     }
     closeList();
@@ -530,7 +555,7 @@ function add(record) {
   const a = document.createElement("div");
   const source = record.answer_source || record.source;
   const isDemo = source === "demo";
-  const label = isDemo ? "示範回覆" : source === "engine" ? "計算引擎回覆" : "Ollama 回覆";
+  const label = isDemo ? "示範回覆" : source === "engine" ? "計算引擎回覆" : source === "steps" ? "解題步驟回覆" : "Ollama 回覆";
   a.className = "assistant " + (isDemo ? "demo" : source === "engine" ? "engine" : "");
   a.innerHTML =
     "<strong>" +
@@ -615,18 +640,24 @@ form.addEventListener("submit", async (event) => {
   }
   input.readOnly = true;
   sendBtn.disabled = true;
-  status.textContent = thinkToggle.checked ? "正在解題…（思考模式，觀念講解約需 1 分鐘）" : "正在解題…";
+  status.textContent = sympyToggle.checked
+    ? "正在解題…（SymPy 模式，約需 15–30 秒）"
+    : thinkToggle.checked
+      ? "正在解題…（思考模式，約需 1 分鐘）"
+      : "正在解題…（計算題約需 30–50 秒）";
   try {
     const data = await fetchApi("/api/chat", "POST", {
       question,
       conversation_id: currentConvId,
       think: thinkToggle.checked,
+      mode: sympyToggle.checked ? "engine" : undefined,
     });
     add(data);
     input.setValue("");
     updatePreview();
     resetOcrPanel();
-    status.textContent = data.notice || (data.source === "engine" ? "計算引擎已完成。" : "已收到 Ollama 回覆。");
+    status.textContent = data.notice || (
+      data.source === "engine" ? "SymPy 模式解題完成。" : data.source === "steps" ? "解題完成。" : "已收到 Ollama 回覆。");
     loadProfile();
     setTimeout(loadProfile, 20000);
     // 若這是新對話的第一個問題，重新載入左側選單以更新標題

@@ -1,6 +1,8 @@
 """把計算引擎的結果整理成給學生看的 Markdown（數學式用 \\( \\) 與 $$，前端由 MathJax 顯示）。
 
-這裡只做固定格式的排版，不經過 LLM 改寫：題目理解、答案、解題步驟、驗證狀態、注意事項。
+這裡只做固定格式的排版，不經過 LLM 改寫。段落和一般模式相同（mathcore/skills/manual/manual-format）：
+題目理解 → 相關觀念（由 tutor.engine_concepts 插入）→ 解題步驟（編號＋理由）→ 答案；
+驗證狀態與注意事項放在答案之後。
 """
 
 import sympy as sp
@@ -35,15 +37,15 @@ _VERIFICATION_LABELS = {
 _TRIVIAL_STEPS = {"constant", "identity"}  # 「常數的導數是 0」這類步驟對學生沒有幫助
 _MAX_STEP_DEPTH = 4
 _HIDDEN_WARNINGS = ("e 解讀為自然常數",)  # 題目寫 eˣ 時一定會出現，對學生只是雜訊
-_INDENT = "　"
 _APPROX_DIGITS = 4
-# 「為什麼」說明的標記：前端會把它變成可以展開的按鈕（不用大括號，因為 LaTeX 本身就有 }}）
-WHY_OPEN, WHY_CLOSE = "⟪why⟫", "⟪/why⟫"
+_REASON_INDENT = "   "  # 和一般模式相同：步驟下一行縮排寫「理由：」
+# SymPy 模式算不出來時的提示（網頁上的開關名稱是「SymPy 模式」）
+SWITCH_MODE_HINT = "SymPy 模式算不出這題：可以關閉「SymPy 模式」改用一般模式再問一次，或換一種寫法。"
 
 
-def _why(reason: str) -> str:
+def _reason_line(reason: str) -> list[str]:
     text = " ".join(reason.split())
-    return f" {WHY_OPEN}{text}{WHY_CLOSE}" if text else ""
+    return [f"{_REASON_INDENT}理由：{text}"] if text else []
 
 
 def _approximation(texts: list[str]) -> str:
@@ -192,21 +194,33 @@ def task_description(problem: ParsedProblem) -> str:
         return f"{OPERATION_NAMES[problem.operation]} `{problem.expression}`"
 
 
-def format_steps(steps: tuple[SolutionStep, ...]) -> list[str]:
-    """把步驟樹攤平成清單（前端的 Markdown 不支援巢狀清單，用全形空白表示層次）。"""
-    lines: list[str] = []
+def _ordered_steps(steps: tuple[SolutionStep, ...]) -> list[SolutionStep]:
+    """步驟樹由下往上攤平：先列出子步驟，再列出用到它們的步驟（和手寫推導的順序相同）。"""
+    ordered: list[SolutionStep] = []
 
     def walk(step: SolutionStep, depth: int) -> None:
         if step.rule in _TRIVIAL_STEPS or depth > _MAX_STEP_DEPTH:
             return
-        # 規則的公式（step.formula）不顯示：步驟名稱和「為什麼？」說明已經足夠，公式反而讓畫面太雜
-        result = f" → \\({step.result_latex}\\)" if step.result_latex else ""
-        lines.append(f"- {_INDENT * depth}**{step.title}**：\\({step.expression_latex}\\){result}{_why(step.reason)}")
         for sub in step.substeps:
             walk(sub, depth + 1)
+        ordered.append(step)
 
     for step in steps:
         walk(step, 0)
+    return ordered
+
+
+def _numbered_step(number: int, title: str, expression_latex: str, result_latex: str, reason: str) -> list[str]:
+    """一般模式的步驟格式：「n. **規則名稱**：原式 → 結果」，下一行「理由：…」。"""
+    result = f" → \\({result_latex}\\)" if result_latex else ""
+    return [f"{number}. **{title}**：\\({expression_latex}\\){result}", *_reason_line(reason)]
+
+
+def format_steps(steps: tuple[SolutionStep, ...]) -> list[str]:
+    """解題步驟（規則的公式 step.formula 不顯示：規則名稱和理由已經足夠，公式反而讓畫面太雜）。"""
+    lines: list[str] = []
+    for number, step in enumerate(_ordered_steps(steps), start=1):
+        lines += _numbered_step(number, step.title, step.expression_latex, step.result_latex, step.reason)
     return lines
 
 
@@ -240,18 +254,23 @@ def _failure_lines(result: EngineResult) -> list[str]:
         sides = result.details
         detail = f"（左極限 \\({_latex(sides['left'])}\\)，右極限 \\({_latex(sides['right'])}\\)）" if "left" in sides else ""
         return [f"**答案**：極限不存在{detail}", "", error.message]
-    return [f"**無法完成計算**：{error.message}", "", "可以換一種寫法再問一次，或切換到「教材講解」模式。"]
+    return [f"**無法完成計算**：{error.message}", "", SWITCH_MODE_HINT]
+
+
+def is_answer(result: EngineResult) -> bool:
+    """引擎的結果能不能當成答案：成功，或「極限不存在」（這本身就是答案）。"""
+    return result.success or (result.error is not None and result.error.error_type is ErrorType.LIMIT_DOES_NOT_EXIST)
 
 
 def format_single(problem: ParsedProblem, result: EngineResult, notes: tuple[str, ...] = ()) -> str:
-    """單一運算的回答。"""
+    """單一運算的回答：題目理解 → 解題步驟 → 答案 → 驗證、注意（相關觀念之後由 engine_concepts 插入）。"""
     lines = [f"**題目理解**：{task_description(problem)}", ""]
     if not result.success:
         return "\n".join(lines + _failure_lines(result))
-    lines += [_answer_line(problem, result), ""]
     steps = format_steps(result.steps)
     if steps:
         lines += ["**解題步驟**", *steps, ""]
+    lines += [_answer_line(problem, result), ""]
     verification = format_verification(result.verification)
     if verification:
         lines += [verification, ""]
@@ -299,37 +318,35 @@ def _compound_expression(result: EngineResult) -> str:
     return latex
 
 
-def _compound_step_line(number: int, result: EngineResult, reason: str) -> str:
+def _compound_step_lines(number: int, result: EngineResult, reason: str) -> list[str]:
     values = result.details.get("solutions") if isinstance(result.details.get("solutions"), list) else [result.result or ""]
     approximation = _approximation([str(v) for v in values])
-    return (
-        f"{number}. {_step_label(result)}：\\({_compound_expression(result)}\\) → \\({result.latex}\\)"
-        f"{approximation}{_why(reason)}"
-    )
+    head = f"{number}. **{_step_label(result)}**：\\({_compound_expression(result)}\\) → \\({result.latex}\\){approximation}"
+    return [head, *_reason_line(reason)]
 
 
-def _final_answer_lines(values: tuple[str, ...]) -> list[str]:
-    if not values:
-        return []
-    return ["**最終答案**", *[f"- \\({_latex(v)}\\){_approximation([v])}" for v in values], ""]
+def _compound_answer_lines(plan: PlanOutcome) -> list[str]:
+    """答案段：結論文字，再列出每個最終答案（附近似值）。"""
+    lines = [f"**答案**：{plan.answer_text}"]
+    if plan.final_values:
+        lines += ["", *[f"- \\({_latex(v)}\\){_approximation([v])}" for v in plan.final_values]]
+    return lines
 
 
-def format_compound(plan: PlanOutcome) -> str:
-    """複合題的回答：結論、最終答案、每一步的計算（全部由計算引擎完成，附理由）、沒有根據的答案提醒。"""
-    lines: list[str] = []
-    if plan.status is PlanStatus.FINISHED:
-        lines += [f"**結論**：{plan.answer_text}", ""]
-        lines += _final_answer_lines(plan.final_values)
-    else:
-        lines += [f"**沒有完成**：{plan.message}", ""]
+def format_compound(plan: PlanOutcome, question: str) -> str:
+    """複合題的回答：題目理解（學生的原題）→ 解題步驟（每一步都由計算引擎完成）→ 答案；沒完成時提示改用一般模式。"""
+    lines = [f"**題目理解**：{question.strip()}", ""]
     computed = [step for step in plan.steps if step.result is not None]
     done = {step.index: step.result for step in computed}
     if computed:
-        lines.append("**計算過程**（每一步都由計算引擎完成）")
+        lines.append("**解題步驟**（每一步都由 SymPy 計算）")
         for number, step in enumerate(computed, start=1):
             reason = readable_text(str(step.request.get("thought", "")), done)
-            lines.append(_compound_step_line(number, step.result, reason))
+            lines += _compound_step_lines(number, step.result, reason)
         lines.append("")
+    if plan.status is not PlanStatus.FINISHED:
+        return "\n".join(lines + [f"**無法完成計算**：{plan.message}", "", SWITCH_MODE_HINT]).strip()
+    lines += [*_compound_answer_lines(plan), ""]
     if plan.ungrounded_values:
         values = "、".join(plan.ungrounded_values)
         lines.append(f"⚠️ 以下答案沒有對應的計算結果，請自行核對：{values}")

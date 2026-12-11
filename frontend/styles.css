@@ -307,6 +307,7 @@ math-field:focus { outline: 3px solid #bfdbfe; border-color: #1769c2; }
 .think-toggle input:checked + .think-track { background: #1769c2; }
 .think-toggle input:checked + .think-track::after { transform: translateX(0.95rem); }
 .think-toggle input:focus-visible + .think-track { outline: 2px solid #1769c2; outline-offset: 2px; }
+.toggle-hint { font-size: 0.78rem; font-weight: 400; color: #64748b; }
 .assistant.engine { border-left: 4px solid #0f766e; padding-left: 0.75rem; }
 
 /* ── 計算引擎步驟的「為什麼？」說明 ── */

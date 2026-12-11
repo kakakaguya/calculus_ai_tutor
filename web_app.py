@@ -322,8 +322,11 @@ def demo_answer(question: str) -> str:
     return f"目前 Ollama 尚未就緒，因此這是一則示範回覆。你剛才問的是：「{question}」"
 
 
-# 回答模式：rag＝教材講解（Qwen 參考教材回答，預設）；engine＝計算引擎（Qwen 理解題目，SymPy 計算）
-ANSWER_MODES = ("rag", "engine")
+# 回答模式：
+# steps＝網頁預設：分流 Skill 判斷走純 RAG（教材講解）或計算（Qwen 先推導，再整理成解題步驟），見 tutor/steps_tutor.py
+# rag＝只用教材講解；engine＝SymPy 模式（Qwen 理解題目，SymPy 計算；網頁打開「SymPy 模式」開關時使用）
+ANSWER_MODES = ("rag", "engine", "steps")
+DEFAULT_MODE = "steps"
 _ENGINE_LLM_NOTICE = "無法連線到 Ollama；計算引擎模式需要 Ollama 理解題目。"
 
 
@@ -343,8 +346,32 @@ def rag_reply(question: str, profile: dict | None, think: bool = False) -> tuple
         return demo_answer(question), [], [], "demo", friendly_ollama_error(error)
 
 
+def call_route(question: str):
+    from tutor.steps_tutor import route
+    return route(question)
+
+
+def call_steps(question: str, skills: tuple[str, ...], profile: dict | None, think: bool = False):
+    from tutor.steps_tutor import ask
+    return ask(question, skills, level_hint=build_level_hint(profile) if profile else "", think=think)
+
+
+def steps_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
+    """預設的回答方式：分流 Skill 判斷走純 RAG 或計算。回傳（回答, 來源, 原文, 回答來源, 提示）。"""
+    from tutor.steps_tutor import COMPUTE
+
+    try:
+        routing = call_route(question)
+        if routing.route != COMPUTE:  # 沒有具體要算的題目：只用課本講解
+            return rag_reply(question, profile, think)
+        result = call_steps(question, routing.skills, profile, think)
+        return result.answer, list(result.sources), list(result.passages), "steps", None
+    except Exception as error:  # 出錯不應讓整個請求失敗
+        return demo_answer(question), [], [], "demo", friendly_ollama_error(error)
+
+
 def engine_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
-    """預設的回答方式：分流 Skill 判斷要計算（計算引擎＋課本內容）、只用課本講解，或問學生要做什麼。"""
+    """SymPy 模式：分流 Skill 判斷要計算（計算引擎＋課本內容）、只用課本講解，或問學生要做什麼。"""
     from tutor.engine_tutor import AnswerKind
 
     try:
@@ -362,7 +389,7 @@ def engine_reply(question: str, profile: dict | None, think: bool = False) -> tu
     return result.answer, list(result.sources), list(result.passages), "engine", None
 
 
-def answer_question(conversation_id: int, question: str, mode: str = "engine", think: bool = False) -> dict:
+def answer_question(conversation_id: int, question: str, mode: str = DEFAULT_MODE, think: bool = False) -> dict:
     question = question.strip()
     if not question:
         raise ValueError("問題不可空白")
@@ -373,7 +400,7 @@ def answer_question(conversation_id: int, question: str, mode: str = "engine", t
 
     user_id = user_id_of(conversation_id)
     profile = get_profile(user_id) if user_id else None
-    reply = engine_reply if mode == "engine" else rag_reply
+    reply = {"engine": engine_reply, "rag": rag_reply, "steps": steps_reply}[mode]
     answer, sources, passages, source, notice = reply(question, profile, think)
 
     record_id = save_record(conversation_id, question, answer, source, sources, passages)
@@ -487,7 +514,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     self.send_json(200, profile_status(user_id))
 
             elif parsed.path == "/api/chat":
-                mode = str(payload.get("mode") or "engine")  # 網頁不再傳 mode：由分流 Skill 自動判斷
+                mode = str(payload.get("mode") or DEFAULT_MODE)  # 網頁不傳 mode：由分流 Skill 決定純 RAG 或計算
                 think = payload.get("think") is True  # 思考模式開關（網頁右下角）
                 self.send_json(200, answer_question(payload.get("conversation_id"), str(payload.get("question", "")), mode, think))
 

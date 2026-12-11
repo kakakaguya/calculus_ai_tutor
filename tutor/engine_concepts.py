@@ -14,15 +14,14 @@ from mathcore.llm import ChatClient, OllamaClient
 from mathcore.llm.json_text import load_json
 from tutor.concept_topics import search_topics
 from tutor.engine_tutor import AnswerKind, EngineAnswer
-from tutor.retrieval import ContextBlock, example_statement, format_context, passage_list, source_list
+from tutor.retrieval import ContextBlock, format_context, passage_list, source_list
 
 logger = logging.getLogger(__name__)
 
-SECTION_TITLE = "**相關觀念**（參考課本）"
-EXAMPLES_TITLE = "**課本相似例題**（點資料來源可以看完整解答）"
+SECTION_TITLE = "**相關觀念**"  # 和一般模式相同的段落標題（mathcore/skills/manual/manual-format）
 _TASK_PREFIX = "**題目理解**："
-# 觀念說明放在這些段落之前（答案之後）；都沒有時放在最後
-_INSERT_BEFORE = ("**解題步驟**", "**計算過程**", "**驗證**")
+# 觀念說明放在題目理解之後、這些段落之前（和一般模式的順序相同）；都沒有時放在最後
+_INSERT_BEFORE = ("**解題步驟**", "**答案**")
 _SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {"explanation": {"type": "string"}},
@@ -36,7 +35,7 @@ _SYSTEM = """你是微積分助教。學生問了一題計算題，計算引擎�
 - 不要計算這一題，也不要寫出這一題的答案或任何數值結果（答案已由計算引擎提供）
 - 提到題目的式子時照抄下面「本題」的式子，不要寫課本例題裡的式子
 - 引用課本時在句尾標註［n］，n 是課本段落的編號
-- 不要提例題的編號（相似例題會另外列在下面）
+- 不要提例題的編號
 - 數學式用 \\( \\) 包住的 LaTeX
 
 【本題】
@@ -57,7 +56,6 @@ class ConceptNote:
     text: str
     sources: tuple[dict, ...]
     passages: tuple[dict, ...]
-    examples: tuple[str, ...] = ()  # 「［n］標籤：例題題目」，顯示在課本相似例題
 
 
 def topics_for(reply: EngineAnswer) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -80,14 +78,6 @@ def _valid_citations(text: str, sources: tuple[dict, ...]) -> str:
     """移除不存在的引用編號（模型有時會抄到課本內文裡的方程式編號，例如［14］）。"""
     valid = {str(source["number"]) for source in sources}
     return _CITATION.sub(lambda m: m.group(0) if m.group(1) in valid else "", text)
-
-
-def _example_lines(examples: tuple[ContextBlock, ...], sources: tuple[dict, ...]) -> tuple[str, ...]:
-    """「［n］2.6 Implicit Differentiation | Example 2：(a) Find y' if …」，n 和資料來源的編號一致。"""
-    numbers = {source["label"]: source["number"] for source in sources}
-    return tuple(
-        f"［{numbers[block.section_name]}］{block.label}：{example_statement(block.text)}" for block in examples
-    )
 
 
 def _task(question: str, reply: EngineAnswer) -> str:
@@ -126,7 +116,7 @@ class ConceptExplainer:
         text = _valid_citations(str(load_json(raw).get("explanation", "")).strip(), sources)
         if not text:
             return None
-        return ConceptNote(text, sources, passage_list(blocks), _example_lines(examples, sources))
+        return ConceptNote(text, sources, passage_list(blocks))
 
 
 @lru_cache(maxsize=1)
@@ -154,10 +144,10 @@ def answer_with_concepts(question: str, reply: EngineAnswer, explainer: ConceptE
         note = (explainer or default_explainer()).explain(question, reply)
     except Exception:  # 觀念說明是附加內容：失敗時記錄下來，回答仍然照常顯示
         logger.warning("無法產生課本觀念說明", exc_info=True)
-        return reply
-    if note is None:
-        return reply
-    section = f"{SECTION_TITLE}\n\n{note.text}"
-    if note.examples:
-        section += "\n\n" + "\n".join([EXAMPLES_TITLE, *[f"- {line}" for line in note.examples]])
+        note = None
+    if note is None:  # 沒有課本說明時，至少列出用到的觀念，讓段落和一般模式一致
+        if not reply.topic_names:
+            return reply
+        return replace(reply, answer=_insert(reply.answer, f"{SECTION_TITLE}：這題用到{'、'.join(reply.topic_names)}。"))
+    section = f"{SECTION_TITLE}：{note.text}"
     return replace(reply, answer=_insert(reply.answer, section), sources=note.sources, passages=note.passages)
