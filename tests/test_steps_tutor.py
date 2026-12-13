@@ -182,3 +182,15 @@ def test_power_series_skill_covers_radius_endpoints_and_known_series():
     body = steps_tutor.manual_skills()["manual-power-series"].body
     for topic in ("收斂半徑", "端點", "比值審斂法", "arctan"):
         assert topic in body
+
+
+def test_level_hint_is_passed_to_both_draft_and_rewrite_prompts():
+    llm = RecordingLlm("草稿", "整理後")
+    hint = "學生是初學者。重複疑問：【連鎖律】。"
+
+    steps_tutor.answer_with_steps("求導數", ("manual-differentiation",), FakeRetriever(), llm.runnable, level_hint=hint)
+
+    draft_system = llm.prompts[0][0].content
+    rewrite_system = llm.prompts[1][0].content
+    assert f"【學生程度】{hint}" in draft_system
+    assert f"【學生程度】{hint}\n\n【參考資料】" in rewrite_system

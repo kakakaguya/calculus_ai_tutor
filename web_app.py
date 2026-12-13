@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import json
 import os
-import inspect
 import re
 import sqlite3
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from urllib.parse import urlparse, parse_qs
+
+from tutor.concept_topics import OPERATION_TOPICS, RULE_TOPICS
+from tutor.glossary import Glossary, load_glossary
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -28,11 +33,16 @@ OLLAMA_VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
 NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 
 
-def connect_db() -> sqlite3.Connection:
+@contextmanager
+def connect_db() -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def initialize_database() -> None:
@@ -45,12 +55,21 @@ def initialize_database() -> None:
         if "passages" not in columns:
             # 回答當時送給模型的教材原文。重新切塊後 chunk id 會改變，所以存原文而不是 id
             conn.execute("ALTER TABLE qa_records ADD COLUMN passages TEXT NOT NULL DEFAULT '[]'")
+        if "tags" not in columns:
+            conn.execute("ALTER TABLE qa_records ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
         conn.execute(
             "CREATE TABLE IF NOT EXISTS user_profiles ("
             "user_id INTEGER PRIMARY KEY, level TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', "
             "strengths TEXT NOT NULL DEFAULT '[]', weaknesses TEXT NOT NULL DEFAULT '[]', "
             "recommendations TEXT NOT NULL DEFAULT '[]', analyzed_count INTEGER NOT NULL DEFAULT 0, "
             "updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS user_concepts ("
+            "user_id INTEGER NOT NULL, term TEXT NOT NULL, "
+            "ask_count INTEGER NOT NULL DEFAULT 1, "
+            "last_asked TEXT DEFAULT CURRENT_TIMESTAMP, "
+            "PRIMARY KEY (user_id, term))"
         )
 
 
@@ -85,7 +104,7 @@ def create_conversation(user_id: int, title: str) -> dict:
 def get_history(conversation_id: int, limit: int | None = None) -> list[dict]:
     with connect_db() as conn:
         sql = (
-            "SELECT record_id, question, answer, answer_source, sources, created_at FROM qa_records "
+            "SELECT record_id, question, answer, answer_source, sources, tags, created_at FROM qa_records "
             "WHERE conversation_id = ? ORDER BY record_id DESC"
         )
         params: list[object] = [conversation_id]
@@ -94,23 +113,38 @@ def get_history(conversation_id: int, limit: int | None = None) -> list[dict]:
             params.append(limit)
         rows = list(conn.execute(sql, params))
     rows.reverse()
-    return [{**dict(row), "sources": parse_sources(row["sources"])} for row in rows]
+    return [
+        {**dict(row), "sources": parse_sources(row["sources"]), "tags": parse_tags(row["tags"])}
+        for row in rows
+    ]
 
-def parse_sources(raw: str | None) -> list[dict]:
+def _parse_json_list(raw: str | None) -> list:
     try:
-        sources = json.loads(raw or "[]")
+        items = json.loads(raw or "[]")
     except json.JSONDecodeError:
         return []
-    return sources if isinstance(sources, list) else []
+    return items if isinstance(items, list) else []
+
+
+def parse_sources(raw: str | None) -> list[dict]:
+    return _parse_json_list(raw)
+
+
+def parse_tags(raw: str | None) -> list[str]:
+    return [str(tag) for tag in _parse_json_list(raw)]
+
 
 def save_record(conversation_id: int, question: str, answer: str, source: str,
-                sources: list[dict], passages: list[dict] | None = None) -> int:
+                sources: list[dict], passages: list[dict] | None = None,
+                tags: list[str] | None = None) -> int:
     with connect_db() as conn:
         cursor = conn.execute(
             "INSERT INTO qa_records (conversation_id, question, answer, answer_source, sources, "
-            "passages) VALUES (?, ?, ?, ?, ?, ?)",
+            "passages, tags) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (conversation_id, question, answer, source,
-             json.dumps(sources, ensure_ascii=False), json.dumps(passages or [], ensure_ascii=False)),
+             json.dumps(sources, ensure_ascii=False),
+             json.dumps(passages or [], ensure_ascii=False),
+             json.dumps(tags or [], ensure_ascii=False)),
         )
         return int(cursor.lastrowid)
 
@@ -289,15 +323,61 @@ def maybe_refresh_profile(user_id: int) -> None:
     threading.Thread(target=worker, daemon=True).start()
 
 
-def build_level_hint(profile: dict) -> str:
-    tone = {
+@lru_cache(maxsize=1)
+def _topic_glossary() -> Glossary:
+    """以 concept_topics.py 的中文主題建立固定詞表；另外遮罩「微積分」，避免被誤拆出「積分」。"""
+    topics = {zh: zh for _, zh in (*RULE_TOPICS.values(), *OPERATION_TOPICS.values())}
+    topics.setdefault("微積分", "")
+    return Glossary(topics)
+
+
+def track_question_concepts(user_id: int | None, question: str) -> list[str]:
+    """抽取問題中的專有名詞與標準觀念標籤，並累計使用者的專有名詞提問次數。"""
+    glossary_terms = [term for term, _ in load_glossary().matches(question)]
+    if user_id and glossary_terms:
+        with connect_db() as conn:
+            conn.executemany(
+                "INSERT INTO user_concepts (user_id, term, ask_count) VALUES (?, ?, 1) "
+                "ON CONFLICT(user_id, term) DO UPDATE SET "
+                "ask_count = ask_count + 1, last_asked = CURRENT_TIMESTAMP",
+                [(user_id, term) for term in glossary_terms],
+            )
+    topic_tags = [zh for _, zh in _topic_glossary().matches(question) if zh]
+    return list(dict.fromkeys([*glossary_terms, *topic_tags]))
+
+
+def get_repeated_concepts(user_id: int | None, min_count: int = 2) -> list[str]:
+    """查詢該使用者累計提問至少 min_count 次的專有名詞（最多 5 個）。"""
+    if not user_id:
+        return []
+    with connect_db() as conn:
+        rows = conn.execute(
+            "SELECT term FROM user_concepts WHERE user_id = ? AND ask_count >= ? "
+            "ORDER BY ask_count DESC, last_asked DESC LIMIT 5",
+            (user_id, min_count),
+        ).fetchall()
+    return [row["term"] for row in rows]
+
+
+def build_level_hint(profile: dict | None, repeated_terms: list[str] | tuple[str, ...] = ()) -> str:
+    tone_map = {
         "初學": "學生是初學者：用淺顯的語言，先講直觀概念再給公式，步驟拆細，避免跳步。",
         "中級": "學生是中級程度：簡要帶過基本概念，重點放在解題步驟與常見錯誤。",
         "進階": "學生是進階程度：直接切入重點，可使用嚴謹推導，並補充延伸或更一般化的觀點。",
-    }[profile["level"]]
-    if profile.get("weaknesses"):
-        tone += "學生較弱的主題：" + "、".join(profile["weaknesses"]) + "，遇到相關內容請多加說明。"
-    return tone
+    }
+    parts: list[str] = []
+    if profile and profile.get("level") in tone_map:
+        parts.append(tone_map[profile["level"]])
+        if profile.get("summary"):
+            parts.append(f"學生近期學習狀況摘要：{profile['summary']}。")
+        if profile.get("weaknesses"):
+            parts.append("學生較弱的主題：" + "、".join(profile["weaknesses"]) + "，遇到相關內容請多加說明。")
+    if repeated_terms:
+        parts.append(
+            f"學生過去曾多次對以下專有名詞產生疑問：【{'、'.join(repeated_terms)}】。"
+            "若本題或教材中涉及這些觀念，請務必用白話額外補充其核心定義與直覺意義，不要直接跳過。"
+        )
+    return "".join(parts)
 
 
 # --- 呼叫 LLM 邏輯 ---
@@ -311,11 +391,12 @@ def friendly_ollama_error(error: Exception) -> str:
         return "無法連線到 Ollama；請確認 Ollama 服務已啟動。"
     return "Ollama 回覆格式異常，請稍後再試。"
 
-def call_ollama(question: str, profile: dict | None = None, think: bool = False):
+def call_ollama(question: str, profile: dict | None = None, think: bool = False,
+                repeated_terms: list[str] | tuple[str, ...] = ()):
     from tutor.main_rag import ask
-    # main_rag.ask 有支援 level_hint 參數時才帶入；沒有就維持原行為
-    if profile and "level_hint" in inspect.signature(ask).parameters:
-        return ask(question, level_hint=build_level_hint(profile), think=think)
+    hint = build_level_hint(profile, repeated_terms)
+    if hint:
+        return ask(question, level_hint=hint, think=think)
     return ask(question, think=think)
 
 def demo_answer(question: str) -> str:
@@ -337,10 +418,11 @@ def call_engine(question: str):
     return answer_with_concepts(question, answer(question))
 
 
-def rag_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
+def rag_reply(question: str, profile: dict | None, think: bool = False,
+              repeated_terms: list[str] | tuple[str, ...] = ()) -> tuple[str, list[dict], list[dict], str, str | None]:
     """教材講解：回傳（回答, 來源, 原文, 回答來源, 提示）。think 為思考模式（較完整但較慢）。"""
     try:
-        result = call_ollama(question, profile, think=think)
+        result = call_ollama(question, profile, think=think, repeated_terms=repeated_terms)
         return result.answer, list(result.sources), list(getattr(result, "passages", ())), "ollama", None
     except Exception as error:  # 把攔截的範圍擴大，捕捉 LangChain 可能的錯誤
         return demo_answer(question), [], [], "demo", friendly_ollama_error(error)
@@ -351,26 +433,29 @@ def call_route(question: str):
     return route(question)
 
 
-def call_steps(question: str, skills: tuple[str, ...], profile: dict | None, think: bool = False):
+def call_steps(question: str, skills: tuple[str, ...], profile: dict | None, think: bool = False,
+               repeated_terms: list[str] | tuple[str, ...] = ()):
     from tutor.steps_tutor import ask
-    return ask(question, skills, level_hint=build_level_hint(profile) if profile else "", think=think)
+    return ask(question, skills, level_hint=build_level_hint(profile, repeated_terms), think=think)
 
 
-def steps_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
+def steps_reply(question: str, profile: dict | None, think: bool = False,
+                repeated_terms: list[str] | tuple[str, ...] = ()) -> tuple[str, list[dict], list[dict], str, str | None]:
     """預設的回答方式：分流 Skill 判斷走純 RAG 或計算。回傳（回答, 來源, 原文, 回答來源, 提示）。"""
     from tutor.steps_tutor import COMPUTE
 
     try:
         routing = call_route(question)
         if routing.route != COMPUTE:  # 沒有具體要算的題目：只用課本講解
-            return rag_reply(question, profile, think)
-        result = call_steps(question, routing.skills, profile, think)
+            return rag_reply(question, profile, think, repeated_terms)
+        result = call_steps(question, routing.skills, profile, think, repeated_terms=repeated_terms)
         return result.answer, list(result.sources), list(result.passages), "steps", None
     except Exception as error:  # 出錯不應讓整個請求失敗
         return demo_answer(question), [], [], "demo", friendly_ollama_error(error)
 
 
-def engine_reply(question: str, profile: dict | None, think: bool = False) -> tuple[str, list[dict], list[dict], str, str | None]:
+def engine_reply(question: str, profile: dict | None, think: bool = False,
+                 repeated_terms: list[str] | tuple[str, ...] = ()) -> tuple[str, list[dict], list[dict], str, str | None]:
     """SymPy 模式：分流 Skill 判斷要計算（計算引擎＋課本內容）、只用課本講解，或問學生要做什麼。"""
     from tutor.engine_tutor import AnswerKind
 
@@ -383,7 +468,7 @@ def engine_reply(question: str, profile: dict | None, think: bool = False) -> tu
     except Exception as error:  # 計算引擎模式出錯不應讓整個請求失敗
         return demo_answer(question), [], [], "demo", f"計算引擎模式發生錯誤（{type(error).__name__}）"
     if result.kind is AnswerKind.UNSUPPORTED:  # 分流 Skill 判斷沒有要計算的東西：只用課本講解
-        return rag_reply(question, profile, think)
+        return rag_reply(question, profile, think, repeated_terms)
     if result.llm_failed:
         return demo_answer(question), [], [], "demo", _ENGINE_LLM_NOTICE
     return result.answer, list(result.sources), list(result.passages), "engine", None
@@ -399,11 +484,13 @@ def answer_question(conversation_id: int, question: str, mode: str = DEFAULT_MOD
         raise ValueError(f"未知的回答模式：{mode}")
 
     user_id = user_id_of(conversation_id)
+    tags = track_question_concepts(user_id, question)
+    repeated_terms = get_repeated_concepts(user_id)
     profile = get_profile(user_id) if user_id else None
     reply = {"engine": engine_reply, "rag": rag_reply, "steps": steps_reply}[mode]
-    answer, sources, passages, source, notice = reply(question, profile, think)
+    answer, sources, passages, source, notice = reply(question, profile, think, repeated_terms)
 
-    record_id = save_record(conversation_id, question, answer, source, sources, passages)
+    record_id = save_record(conversation_id, question, answer, source, sources, passages, tags=tags)
     if user_id:
         maybe_refresh_profile(user_id)
 
@@ -414,7 +501,7 @@ def answer_question(conversation_id: int, question: str, mode: str = DEFAULT_MOD
             conn.execute("UPDATE conversations SET title = ? WHERE conversation_id = ?", (new_title, conversation_id))
 
     return {"record_id": record_id, "question": question, "answer": answer, "source": source,
-            "sources": sources, "notice": notice, "mode": mode, "think": think}
+            "sources": sources, "tags": tags, "notice": notice, "mode": mode, "think": think}
 
 # --- 前端網頁版型 ---
 

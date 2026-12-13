@@ -20,9 +20,7 @@ const loginView = document.getElementById("login-view"),
   ocrStatus = document.getElementById("ocr-status"),
   ocrPanel = document.getElementById("ocr-panel"),
   ocrPreviewImg = document.getElementById("ocr-preview-img"),
-  clearOcrBtn = document.getElementById("clear-ocr-btn"),
-  ocrTextWrap = document.getElementById("ocr-text-wrap"),
-  ocrTextInput = document.getElementById("ocr-text-input");
+  clearOcrBtn = document.getElementById("clear-ocr-btn");
 
 // --- Global State ---
 let currentUser = null; // {user_id, username}
@@ -568,11 +566,83 @@ function add(record) {
   if (window.MathJax) MathJax.typesetPromise([a]);
 }
 // --- Image OCR Flow ---
+function escapeTextMode(text) {
+  return text
+    .replace(/\r\n?/g, " ")
+    .replace(/\n/g, " ")
+    .replace(/\\\$/g, "$")
+    .replace(/\\/g, "\\textbackslash{}")
+    .replace(/([{}#$%&_])/g, "\\$1")
+    .replace(/\^/g, "\\^{}")
+    .replace(/~/g, "\\~{}");
+}
+
+function ocrTextToMathLive(text) {
+  const parts = [];
+  const pushText = (raw) => {
+    if (!raw) return;
+    if (!raw.trim()) {
+      parts.push(" ");
+      return;
+    }
+    parts.push(`\\text{${escapeTextMode(raw)}}`);
+  };
+
+  let i = 0;
+  let textStart = 0;
+  while (i < text.length) {
+    if (text[i] === "\\" && i + 1 < text.length) {
+      const next = text[i + 1];
+      if (next === "(" || next === "[") {
+        const close = next === "(" ? "\\)" : "\\]";
+        const end = text.indexOf(close, i + 2);
+        if (end !== -1) {
+          pushText(text.slice(textStart, i));
+          const inner = text.slice(i + 2, end).trim();
+          if (inner) parts.push(inner);
+          i = end + 2;
+          textStart = i;
+          continue;
+        }
+      }
+      i += 2;
+      continue;
+    }
+    if (text[i] === "$") {
+      const isDouble = text[i + 1] === "$";
+      const openLen = isDouble ? 2 : 1;
+      let end = i + openLen;
+      let found = -1;
+      while (end < text.length) {
+        if (text[end] === "\\" && end + 1 < text.length) {
+          end += 2;
+          continue;
+        }
+        if (isDouble ? text[end] === "$" && text[end + 1] === "$" : text[end] === "$") {
+          found = end;
+          break;
+        }
+        if (!isDouble && text[end] === "\n") break;
+        end++;
+      }
+      if (found !== -1) {
+        pushText(text.slice(textStart, i));
+        const inner = text.slice(i + openLen, found).trim();
+        if (inner) parts.push(inner);
+        i = found + openLen;
+        textStart = i;
+        continue;
+      }
+    }
+    i++;
+  }
+  pushText(text.slice(textStart));
+  return parts.join("").trim();
+}
+
 function resetOcrPanel() {
   ocrPanel.hidden = true;
   ocrPreviewImg.src = "";
-  ocrTextWrap.hidden = true;
-  ocrTextInput.value = "";
   ocrStatus.textContent = "";
   imageInput.value = "";
 }
@@ -583,25 +653,19 @@ async function processImageFile(file) {
     const base64Data = e.target.result;
     ocrPreviewImg.src = base64Data;
     ocrPanel.hidden = false;
-    ocrTextWrap.hidden = true;
-    ocrTextInput.value = "";
     ocrStatus.textContent = "正在辨識圖片中的公式…（首次載入視覺模型約需 10～20 秒）";
     uploadImgBtn.disabled = true;
 
     try {
       const data = await fetchApi("/api/ocr", "POST", { image: base64Data });
-      if (data.latex) {
-        // 純公式：直接填入 MathLive 輸入框讓使用者檢查
-        input.setValue(data.latex);
+      const value = data.latex || (data.text ? ocrTextToMathLive(data.text) : "");
+      if (value) {
+        // 統一轉成 MathLive 格式後填入下方可視化公式輸入框
+        input.setValue(value);
         updatePreview();
         input.focus();
-      } else if (data.text) {
-        // 含中文/英文題目敘述：顯示在文字框讓使用者確認或微調
-        ocrTextInput.value = data.text;
-        ocrTextWrap.hidden = false;
-        ocrTextInput.focus();
       }
-      ocrStatus.textContent = "辨識完成，請確認無誤後按「送出問題」。";
+      ocrStatus.textContent = "辨識完成，請確認下方公式無誤後按「送出問題」。";
     } catch (err) {
       ocrStatus.textContent = "辨識失敗：" + err.message;
     } finally {
@@ -630,9 +694,7 @@ window.addEventListener("paste", (e) => {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!currentConvId) return alert("請先選擇或建立對話");
-  const mathPart = latexValue();
-  const textPart = ocrTextInput.value.trim();
-  const question = [textPart, mathPart].filter(Boolean).join("\n");
+  const question = latexValue();
   if (!question) {
     status.textContent = "問題不可空白";
     input.focus();

@@ -135,7 +135,10 @@ def answer_with_steps(question: str, skills: tuple[str, ...], retriever: BlockSo
         "skill": methods, "level_hint": main_rag._hint_text(level_hint), "input": question})
     blocks = limit_blocks(retriever.retrieve(search_query(question, methods_in_draft(draft, step_vocabulary()))))
     final = _text(llm, REWRITE_PROMPT, {
-        "system": f"{library[FORMAT].body.strip()}\n\n---\n\n{REWRITE_RULES}\n\n【參考資料】\n{format_context(blocks)}",
+        "system": (
+            f"{library[FORMAT].body.strip()}\n\n---\n\n{REWRITE_RULES}\n\n"
+            f"{main_rag._hint_text(level_hint)}【參考資料】\n{format_context(blocks)}"
+        ),
         "input": f"題目：{question}\n\n解答草稿：\n{draft}"})
     if not final.strip():
         raise ValueError("沒有收到 AI 的回覆")

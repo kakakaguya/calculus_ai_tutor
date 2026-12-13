@@ -314,6 +314,13 @@ class WebAppTests(unittest.TestCase):
         self.assertIn("math-field::part(menu-toggle)", css)
         self.assertNotIn("background:linear-gradient", css)
 
+    def test_ocr_results_fill_visual_math_field(self):
+        html, js, _ = self._read_frontend()
+        self.assertNotIn('id="ocr-text-input"', html)
+        self.assertIn("function ocrTextToMathLive(text)", js)
+        self.assertIn("const value = data.latex || (data.text ? ocrTextToMathLive(data.text) : \"\");", js)
+        self.assertIn("input.setValue(value);", js)
+
 
 if __name__ == "__main__":
     unittest.main()
