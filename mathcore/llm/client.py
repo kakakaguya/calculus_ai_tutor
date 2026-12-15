@@ -15,6 +15,16 @@ class ChatClient(Protocol):
     def chat(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> str: ...
 
 
+class TextClient(Protocol):
+    """送出對話，回傳模型直接寫出的文字（不限制成 JSON）。
+
+    要模型寫含 LaTeX 的說明文字時用這個：JSON 字串的反斜線後面只能接 " \\ / b f n r t u，
+    結構化輸出會擋掉 \\sin 的 s，模型只好改寫成 \\tan（實測 3 次都如此）。
+    """
+
+    def complete(self, messages: list[dict[str, str]]) -> str: ...
+
+
 class OllamaClient:
     """透過 Ollama 呼叫本機模型（預設 qwen3:8b）。
 
@@ -39,4 +49,8 @@ class OllamaClient:
 
     def chat(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
         reply = self._client.chat(model=self.model, messages=messages, format=schema, think=self._think, options=self._options)
+        return reply["message"]["content"]
+
+    def complete(self, messages: list[dict[str, str]]) -> str:
+        reply = self._client.chat(model=self.model, messages=messages, think=self._think, options=self._options)
         return reply["message"]["content"]

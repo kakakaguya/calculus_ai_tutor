@@ -8,10 +8,10 @@ import logging
 import re
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from typing import Any, Protocol
+from typing import Protocol
 
-from mathcore.llm import ChatClient, OllamaClient
-from mathcore.llm.json_text import load_json
+from mathcore.llm import OllamaClient
+from mathcore.llm.client import TextClient
 from tutor.concept_topics import search_topics
 from tutor.engine_tutor import AnswerKind, EngineAnswer
 from tutor.retrieval import ContextBlock, format_context, passage_list, source_list
@@ -22,11 +22,6 @@ SECTION_TITLE = "**相關觀念**"  # 和一般模式相同的段落標題（mat
 _TASK_PREFIX = "**題目理解**："
 # 觀念說明放在題目理解之後、這些段落之前（和一般模式的順序相同）；都沒有時放在最後
 _INSERT_BEFORE = ("**解題步驟**", "**答案**")
-_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {"explanation": {"type": "string"}},
-    "required": ["explanation"],
-}
 _SYSTEM = """你是微積分助教。學生問了一題計算題，計算引擎已經算出答案與步驟。
 請根據下面的課本段落，用繁體中文（台灣用語）寫 3 到 5 句話，說明這題用到的基本觀念：{names}。
 
@@ -37,6 +32,7 @@ _SYSTEM = """你是微積分助教。學生問了一題計算題，計算引擎�
 - 引用課本時在句尾標註［n］，n 是課本段落的編號
 - 不要提例題的編號
 - 數學式用 \\( \\) 包住的 LaTeX
+- 直接寫說明本身，不要加標題、開場白或結尾
 
 【本題】
 {task}
@@ -72,6 +68,19 @@ def search_query(question: str, reply: EngineAnswer) -> str:
 
 
 _CITATION = re.compile(r"［(\d+)］")
+# 純文字輸出時模型偶爾會加開場白（「好的，以下是說明：」）或自己寫段落標題，段落標題由程式加
+_PREAMBLE = re.compile(r"^(好的|好，|以下是|以下為|當然)[^\n]*?[：:][ \t]*(\n|$)")
+_HEADING = re.compile(r"^(\*\*)?相關觀念[：:]?(\*\*)?(（[^）\n]*）)?[：:]?\s*")
+
+
+def clean_explanation(text: str) -> str:
+    """去掉開頭的開場白與「相關觀念」標題（可能同時出現，所以重複到沒有變化為止）。"""
+    text = text.strip()
+    while True:
+        cleaned = _HEADING.sub("", _PREAMBLE.sub("", text, count=1), count=1).strip()
+        if cleaned == text:
+            return text
+        text = cleaned
 
 
 def _valid_citations(text: str, sources: tuple[dict, ...]) -> str:
@@ -89,7 +98,7 @@ def _task(question: str, reply: EngineAnswer) -> str:
 
 
 class ConceptExplainer:
-    def __init__(self, retriever: BlockSource, client: ChatClient) -> None:
+    def __init__(self, retriever: BlockSource, client: TextClient) -> None:
         self._retriever = retriever
         self._client = client
 
@@ -111,9 +120,10 @@ class ConceptExplainer:
         blocks = (*concepts, *examples)
         names = "、".join(reply.topic_names) or "這題的主題"
         system = _SYSTEM.format(names=names, task=task, context=format_context(blocks))
-        raw = self._client.chat([{"role": "system", "content": system}, {"role": "user", "content": question}], _SCHEMA)
+        # 純文字輸出，不用 JSON 結構化輸出：JSON 會把 LaTeX 的 \sin 擋成 \tan（見 mathcore.llm.client.TextClient）
+        raw = self._client.complete([{"role": "system", "content": system}, {"role": "user", "content": question}])
         sources = source_list(blocks)
-        text = _valid_citations(str(load_json(raw).get("explanation", "")).strip(), sources)
+        text = _valid_citations(clean_explanation(raw), sources)
         if not text:
             return None
         return ConceptNote(text, sources, passage_list(blocks))
